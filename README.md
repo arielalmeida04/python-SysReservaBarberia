@@ -212,11 +212,16 @@ services/
 utils/
   configuracion.py  errores.py  tiempo.py  contrasenas.py  codigos.py  emails.py
 scripts/inicializar.py  sembrado manual
-tests/                  reservado para pytest (vacío)
+tests/
+  conftest.py           base SQLite temporal, seed y correo aislado
+  api/                  controllers (auth, turnos, admin, RBAC)
+  services/             lógica de turnos y códigos
+  middlewares/          JWT y permisos
 docs/
   jwt.md                tokens y middleware
   pruebas.md            cómo probar
   roles_y_permisos.md   RBAC y relaciones
+  turnos_y_franjas.md   entidades turno y franja_horaria
 alembic/                migraciones
 ```
 
@@ -232,10 +237,12 @@ source .venv/bin/activate
 pytest -q
 ```
 
-El proyecto **no incluye tests**: `tests/` está preparado y cada desarrollador
-escribe los suyos. Las pautas están en `docs/pruebas.md`. Las pruebas de
-**concurrencia real** (dos clientes a la vez, bloqueo de fila) quedan pendientes
-para cuando se migre a PostgreSQL, como indica `AGENTS.md`.
+Los tests automatizados viven en `tests/` y cubren los controllers, los
+servicios y los middlewares. Cada prueba usa una base SQLite temporal creada
+desde cero, con sembrado de roles, permisos, franjas y administrador; el correo
+se intercepta para no depender de SMTP. Las pautas están en `docs/pruebas.md`.
+Las pruebas de **concurrencia real** (dos clientes a la vez, bloqueo de fila)
+quedan pendientes para cuando se migre a PostgreSQL, como indica `AGENTS.md`.
 
 ## Pendiente / decisiones a coordinar con el frontend
 

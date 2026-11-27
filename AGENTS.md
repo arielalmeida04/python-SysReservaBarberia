@@ -146,8 +146,8 @@ services/
 utils/
   configuracion.py  errores.py  tiempo.py  contrasenas.py  codigos.py  emails.py
 scripts/inicializar.py  seed manual (no se ejecuta al arrancar la app)
-tests/                  pytest; hoy vacío, lo escribe el desarrollador
-docs/                   jwt.md, pruebas.md, roles_y_permisos.md
+tests/                  pytest; controllers, servicios y middlewares
+docs/                   jwt.md, pruebas.md, roles_y_permisos.md, turnos_y_franjas.md
 alembic/                migraciones
 ```
 
@@ -207,7 +207,7 @@ Usá fechas `YYYY-MM-DD`, horas de agenda `HH:MM` y fecha-hora ISO 8601 con zona
 
 Primero presentar el plan y esperar el OK. Definir modelos, migraciones y capas. Después implementar autenticación, disponibilidad y la reserva; por último, confirmar, reenviar y cancelar. Todo esto se desarrolla y prueba con SQLite.
 
-El proyecto no incluye tests: `tests/` está reservado y el desarrollador los escribe. Las guías de `docs/` describen JWT, cómo probar y cómo funcionan roles y permisos. Cualquier cambio de estructura se refleja primero en este archivo y después en `README.md`.
+El proyecto incluye tests automatizados en `tests/`, organizados por capa (`api/`, `services/`, `middlewares/`) con pytest y `TestClient`. Cada test usa una base SQLite temporal y aísla el correo. Las guías de `docs/` describen JWT, cómo probar, roles y permisos, y las entidades `turno` y `franja_horaria`. Cualquier cambio de estructura se refleja primero en este archivo y después en `README.md`.
 
 Cuando el desarrollador lo indique, la tarea siguiente es **migrar a PostgreSQL**: cambiar la URL, correr las migraciones, verificar el bloqueo de filas y `timestamptz`, y repetir todas las pruebas, incluidas las de concurrencia.
 

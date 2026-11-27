@@ -1,6 +1,6 @@
 # Roles y permisos
 
-El sistema usa **RBAC completo** con cuatro tablas:
+El sistema usa **RBAC completo** con cinco tablas:
 
 | Tabla | Función |
 | --- | --- |
@@ -63,9 +63,10 @@ nuevo.
   roles: primero hay que quitar las relaciones.
 - Un usuario puede tener varios roles; sus permisos son la unión de los
   permisos de todos sus roles.
-- La titularidad de los turnos se valida en los servicios de reserva,
-  verificación y cancelación. Un turno ajeno responde `404` en las rutas del
-  cliente.
+- La titularidad de los turnos se valida en `services/reservas.py`,
+  `services/verificacion_turnos.py` y `services/cancelacion_turnos.py`;
+  `services/consulta_turnos.py` filtra los turnos propios. Un turno ajeno
+  responde `404` en las rutas del cliente.
 
 ## Ejemplo: rol parcial
 
