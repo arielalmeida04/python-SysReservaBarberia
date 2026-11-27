@@ -11,8 +11,8 @@ El sistema usa **RBAC completo** con cuatro tablas:
 | `rol_permiso` | N:M entre roles y permisos. |
 
 `model/rol.py` define las constantes `ROL_CLIENTE`, `ROL_ADMIN`,
-`PERMISO_TURNOS_PROPIOS`, etc. `model/usuario.py` expone
-`usuario.tiene_permiso(nombre)`.
+`PERMISO_TURNOS_PROPIOS`, etc. `services/autenticacion.py` comprueba
+los permisos del usuario mediante `AutenticacionService.tiene_permiso(...)`.
 
 ## Catálogo sembrado
 
@@ -63,8 +63,9 @@ nuevo.
   roles: primero hay que quitar las relaciones.
 - Un usuario puede tener varios roles; sus permisos son la unión de los
   permisos de todos sus roles.
-- La titularidad de los turnos se valida en `services/turnos.py`, no en el
-  frontend. Un turno ajeno responde `404` en las rutas del cliente.
+- La titularidad de los turnos se valida en los servicios de reserva,
+  verificación y cancelación. Un turno ajeno responde `404` en las rutas del
+  cliente.
 
 ## Ejemplo: rol parcial
 

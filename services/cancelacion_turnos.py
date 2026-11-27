@@ -35,7 +35,7 @@ class CancelacionTurnoService:
                     "estado_invalido",
                     "Solo se puede solicitar la cancelación de un turno confirmado.",
                 )
-            if turno.inicio(franja) <= ahora:
+            if tiempo.inicio_turno(turno.fecha, franja.hora) <= ahora:
                 raise ErrorApi(
                     409,
                     "turno_iniciado",
@@ -69,7 +69,7 @@ class CancelacionTurnoService:
                 )
             turno, franja = fila
 
-            if turno.inicio(franja) <= ahora:
+            if tiempo.inicio_turno(turno.fecha, franja.hora) <= ahora:
                 raise ErrorApi(
                     409,
                     "turno_iniciado",
@@ -104,7 +104,7 @@ class CancelacionTurnoService:
                 )
             turno, franja = fila
 
-            if turno.inicio(franja) <= ahora:
+            if tiempo.inicio_turno(turno.fecha, franja.hora) <= ahora:
                 raise ErrorApi(
                     409,
                     "turno_iniciado",

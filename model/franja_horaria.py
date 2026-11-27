@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import time
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, CheckConstraint, Integer, Time, UniqueConstraint, true
@@ -27,6 +27,3 @@ class FranjaHoraria(Base):
     )
 
     turnos: Mapped[list[Turno]] = relationship(back_populates="franja_horaria")
-
-    def corresponde_a(self, fecha: date) -> bool:
-        return self.dia == fecha.isoweekday()

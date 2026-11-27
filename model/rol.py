@@ -72,10 +72,6 @@ class Rol(Base):
         back_populates="roles",
     )
 
-    def tiene_permiso(self, nombre: str) -> bool:
-        return any(permiso.nombre == nombre for permiso in self.permisos)
-
-
 class Permiso(Base):
     __tablename__ = "permiso"
     __table_args__ = (UniqueConstraint("nombre", name="uq_permiso_nombre"),)

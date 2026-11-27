@@ -35,9 +35,3 @@ class Usuario(Base):
         lazy="selectin",
     )
     turnos: Mapped[list[Turno]] = relationship(back_populates="usuario")
-
-    def tiene_permiso(self, nombre: str) -> bool:
-        return any(rol.tiene_permiso(nombre) for rol in self.roles)
-
-    def nombres_roles(self) -> list[str]:
-        return [rol.nombre for rol in self.roles]

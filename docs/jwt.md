@@ -35,7 +35,7 @@ El flujo es:
 1. Leer `Authorization: Bearer <token>`.
 2. Verificar firma y `exp` con el reloj de la aplicación.
 3. Buscar el usuario vigente en la base.
-4. Si el endpoint pide permiso, verificarlo con `usuario.tiene_permiso(...)`.
+4. Si el endpoint pide permiso, verificarlo con `AutenticacionService.tiene_permiso(...)`.
 5. Guardar el usuario en `request.state.usuario`.
 
 `dependencies.py` expone `UsuarioActualDep` para leer ese usuario en el endpoint.

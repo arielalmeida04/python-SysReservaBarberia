@@ -24,6 +24,13 @@ class AutenticacionService:
         self.roles = roles
         self.jwt = jwt
 
+    def tiene_permiso(self, usuario: Usuario, nombre: str) -> bool:
+        return any(
+            permiso.nombre == nombre
+            for rol in usuario.roles
+            for permiso in rol.permisos
+        )
+
     def registrar_cliente(
         self,
         *,

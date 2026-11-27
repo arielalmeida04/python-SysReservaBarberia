@@ -1,6 +1,6 @@
 from fastapi import Request
 
-from dependencies import JWTServiceDep, UsuarioRepositoryDep
+from dependencies import AutenticacionServiceDep, JWTServiceDep, UsuarioRepositoryDep
 from services.jwt import TokenInvalido
 from utils.errores import ErrorApi
 
@@ -27,6 +27,7 @@ class JWTAuthMW:
         request: Request,
         jwt: JWTServiceDep,
         usuarios: UsuarioRepositoryDep,
+        autenticacion: AutenticacionServiceDep,
     ) -> None:
         if not self._es_protegido(request):
             return
@@ -61,7 +62,7 @@ class JWTAuthMW:
             )
 
         permiso = self._permiso_requerido(request)
-        if permiso is not None and not usuario.tiene_permiso(permiso):
+        if permiso is not None and not autenticacion.tiene_permiso(usuario, permiso):
             raise ErrorApi(
                 403,
                 "sin_permiso",

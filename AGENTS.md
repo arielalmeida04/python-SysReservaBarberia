@@ -153,7 +153,7 @@ alembic/                migraciones
 
 Reglas de capas:
 
-- `model/`: tablas, relaciones, restricciones y esquemas Pydantic en `model/esquemas/`.
+- `model/`: tablas, relaciones, restricciones y esquemas Pydantic en `model/esquemas/`. Sin reglas de negocio; los esquemas solo validan y normalizan datos de entrada y salida.
 - `repositories/`: engine, consultas, persistencia, transacciones y datos del seed. Clases con el `Session` inyectado. Sin reglas de negocio.
 - `services/`: reglas de negocio, titularidad, transiciones y coordinación con el correo. Clases con repositorios inyectados. Sin SQL directo.
 - `api/`: routers de FastAPI. Validación de entrada con Pydantic y respuestas HTTP. Sin lógica de negocio.
@@ -164,6 +164,7 @@ Usá **pwdlib con Argon2** para contraseñas y **PyJWT** para tokens. El token d
 acceso dura **30 minutos** y lleva el ID del usuario en `sub` y el vencimiento en
 `exp`; **no contiene permisos**. `JWTAuthMW` valida firma y expiración con el
 reloj de la aplicación y busca el usuario y sus permisos vigentes en la base.
+`AutenticacionService` comprueba los permisos a partir de los roles del usuario.
 Los endpoints se protegen con `@protected` o `@protected(permiso="...")`. Las
 claves van en variables de entorno. No incluir contraseñas, códigos ni sus
 hashes en respuestas o logs.

@@ -12,6 +12,11 @@ class ConsultaTurnosService:
     def __init__(self, turnos: TurnoRepository):
         self.turnos = turnos
 
+    def _estado_visible(self, turno: Turno, ahora: datetime) -> EstadoTurno:
+        if turno.estado == EstadoTurno.pendiente and turno.vence_en <= ahora:
+            return EstadoTurno.vencido
+        return turno.estado
+
     def listar_mis_turnos(
         self,
         usuario: Usuario,
@@ -31,8 +36,8 @@ class ConsultaTurnosService:
         ] = []
 
         for turno, franja in filas:
-            inicio = turno.inicio(franja)
-            elemento = (turno, franja, turno.estado_visible(ahora))
+            inicio = tiempo.inicio_turno(turno.fecha, franja.hora)
+            elemento = (turno, franja, self._estado_visible(turno, ahora))
             if inicio > ahora:
                 proximos.append((inicio, elemento))
             else:
@@ -50,6 +55,6 @@ class ConsultaTurnosService:
     ) -> list[tuple[Turno, FranjaHoraria, Usuario, EstadoTurno]]:
         ahora = ahora or tiempo.ahora_utc()
         return [
-            (turno, franja, usuario, turno.estado_visible(ahora))
+            (turno, franja, usuario, self._estado_visible(turno, ahora))
             for turno, franja, usuario in self.turnos.listar_de_fecha(fecha)
         ]

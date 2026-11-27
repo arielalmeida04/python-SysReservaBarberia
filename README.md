@@ -220,6 +220,9 @@ docs/
 alembic/                migraciones
 ```
 
+`model/` define tablas, relaciones, restricciones y esquemas que validan formato;
+no contiene reglas de negocio. Las reglas de turnos están en `services/`, y
+`AutenticacionService` comprueba los permisos a partir de los roles del usuario.
 Las reglas de arquitectura y el contrato completo están en `AGENTS.md`.
 
 ## Pruebas

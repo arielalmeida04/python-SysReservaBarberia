@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from sqlalchemy.exc import IntegrityError
 
+from model.franja_horaria import FranjaHoraria
 from model.tipos import EstadoTurno
 from model.turno import Turno
 from model.usuario import Usuario
@@ -29,6 +30,18 @@ class ReservaService:
         self.franjas = franjas
         self.usuarios = usuarios
         self.correo = correo
+
+    def _es_activo_futuro(
+        self, turno: Turno, franja: FranjaHoraria, ahora: datetime
+    ) -> bool:
+        if tiempo.inicio_turno(turno.fecha, franja.hora) <= ahora:
+            return False
+        if turno.estado == EstadoTurno.pendiente:
+            return turno.vence_en > ahora
+        return turno.estado in (
+            EstadoTurno.confirmado,
+            EstadoTurno.cancelacion_solicitada,
+        )
 
     def crear_turno(
         self,
@@ -73,7 +86,7 @@ class ReservaService:
                     raise ErrorApi(
                         404, "franja_no_encontrada", "La franja no existe."
                     )
-                if not franja.corresponde_a(fecha):
+                if franja.dia != fecha.isoweekday():
                     raise ErrorApi(
                         400,
                         "franja_no_corresponde_al_dia",
@@ -98,7 +111,7 @@ class ReservaService:
                 cantidad_activos = sum(
                     1
                     for turno_activo, franja_activa in activos
-                    if turno_activo.es_activo_futuro(franja_activa, ahora)
+                    if self._es_activo_futuro(turno_activo, franja_activa, ahora)
                 )
                 if cantidad_activos >= MAX_TURNOS_ACTIVOS:
                     raise ErrorApi(
