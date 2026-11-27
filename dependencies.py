@@ -11,14 +11,18 @@ from repositories.roles import RolRepository
 from repositories.turnos import TurnoRepository
 from repositories.usuarios import UsuarioRepository
 from services.autenticacion import AutenticacionService
+from services.cancelacion_turnos import CancelacionTurnoService
+from services.consulta_turnos import ConsultaTurnosService
 from services.correo import CorreoService
 from services.disponibilidad import DisponibilidadService
 from services.franjas import FranjaService
 from services.jwt import JWTService
 from services.permisos import PermisoService
+from services.reservas import ReservaService
 from services.roles import RolService
 from services.turnos import TurnoService
 from services.usuarios import UsuarioService
+from services.verificacion_turnos import VerificacionTurnoService
 from utils.errores import ErrorApi
 
 SessionDep = Annotated[Session, Depends(obtener_sesion)]
@@ -112,13 +116,53 @@ def obtener_servicio_disponibilidad(
     return DisponibilidadService(franjas, turnos)
 
 
-def obtener_servicio_turnos(
+def obtener_servicio_reservas(
     turnos: TurnoRepositoryDep,
     franjas: FranjaRepositoryDep,
     usuarios: UsuarioRepositoryDep,
     correo: CorreoServiceDep,
+) -> ReservaService:
+    return ReservaService(turnos, franjas, usuarios, correo)
+
+
+def obtener_servicio_verificacion_turnos(
+    turnos: TurnoRepositoryDep,
+    correo: CorreoServiceDep,
+) -> VerificacionTurnoService:
+    return VerificacionTurnoService(turnos, correo)
+
+
+def obtener_servicio_cancelacion_turnos(
+    turnos: TurnoRepositoryDep,
+) -> CancelacionTurnoService:
+    return CancelacionTurnoService(turnos)
+
+
+def obtener_servicio_consulta_turnos(
+    turnos: TurnoRepositoryDep,
+) -> ConsultaTurnosService:
+    return ConsultaTurnosService(turnos)
+
+
+ReservaServiceDep = Annotated[ReservaService, Depends(obtener_servicio_reservas)]
+VerificacionTurnoServiceDep = Annotated[
+    VerificacionTurnoService, Depends(obtener_servicio_verificacion_turnos)
+]
+CancelacionTurnoServiceDep = Annotated[
+    CancelacionTurnoService, Depends(obtener_servicio_cancelacion_turnos)
+]
+ConsultaTurnosServiceDep = Annotated[
+    ConsultaTurnosService, Depends(obtener_servicio_consulta_turnos)
+]
+
+
+def obtener_servicio_turnos(
+    reservas: ReservaServiceDep,
+    verificacion: VerificacionTurnoServiceDep,
+    cancelacion: CancelacionTurnoServiceDep,
+    consulta: ConsultaTurnosServiceDep,
 ) -> TurnoService:
-    return TurnoService(turnos, franjas, usuarios, correo)
+    return TurnoService(reservas, verificacion, cancelacion, consulta)
 
 
 AutenticacionServiceDep = Annotated[

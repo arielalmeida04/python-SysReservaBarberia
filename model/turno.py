@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -17,6 +18,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from model.base import Base
 from model.tipos import EstadoTurno, FechaHoraUTC
 from utils import tiempo
+
+if TYPE_CHECKING:
+    from model.franja_horaria import FranjaHoraria
 
 CONDICION_ACTIVOS = "estado IN ('pendiente', 'confirmado', 'cancelacion_solicitada')"
 
@@ -78,3 +82,23 @@ class Turno(Base):
 
     usuario: Mapped["Usuario"] = relationship(back_populates="turnos")  # noqa: F821
     franja_horaria: Mapped["FranjaHoraria"] = relationship(back_populates="turnos")  # noqa: F821
+
+    def inicio(self, franja: FranjaHoraria) -> datetime:
+        """Calcula el inicio con una franja ya cargada, sin consultar la relación."""
+        return tiempo.inicio_turno(self.fecha, franja.hora)
+
+    def ocupa_horario(self, ahora: datetime) -> bool:
+        if self.estado == EstadoTurno.pendiente:
+            return self.vence_en > ahora
+        return self.estado in (
+            EstadoTurno.confirmado,
+            EstadoTurno.cancelacion_solicitada,
+        )
+
+    def es_activo_futuro(self, franja: FranjaHoraria, ahora: datetime) -> bool:
+        return self.inicio(franja) > ahora and self.ocupa_horario(ahora)
+
+    def estado_visible(self, ahora: datetime) -> EstadoTurno:
+        if self.estado == EstadoTurno.pendiente and self.vence_en <= ahora:
+            return EstadoTurno.vencido
+        return self.estado

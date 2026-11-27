@@ -10,6 +10,16 @@ logger = logging.getLogger(__name__)
 
 
 class CorreoService:
+    def enviar_codigo_seguro(
+        self, destinatario: str, codigo: str, nombre: str, vence_en: datetime
+    ) -> bool:
+        """Evita que una falla inesperada del correo revierta una reserva guardada."""
+        try:
+            return self.enviar_codigo(destinatario, codigo, nombre, vence_en)
+        except Exception:
+            logger.exception("Error inesperado al enviar el correo de verificación.")
+            return False
+
     def enviar_codigo(
         self,
         destinatario: str,

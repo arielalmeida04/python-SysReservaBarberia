@@ -203,7 +203,12 @@ repositories/
   usuarios.py  roles.py  permisos.py  franjas.py  turnos.py  seed.py
 services/
   autenticacion.py  usuarios.py  roles.py  permisos.py
-  jwt.py  correo.py  disponibilidad.py  turnos.py  franjas.py
+  jwt.py  correo.py  disponibilidad.py  franjas.py
+  turnos.py              fachada de operaciones de turnos
+  reservas.py            creación de reservas y envío inicial
+  verificacion_turnos.py confirmación y reenvío de códigos
+  cancelacion_turnos.py  cambios de estado por cancelación
+  consulta_turnos.py     turnos propios y agenda del administrador
 utils/
   configuracion.py  errores.py  tiempo.py  contrasenas.py  codigos.py  emails.py
 scripts/inicializar.py  sembrado manual
