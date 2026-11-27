@@ -1,0 +1,144 @@
+# AGENTS.md — Sistema de reservas para barbería
+
+## 1. Alcance
+
+Trabajá solo en el backend con Python, FastAPI y Uvicorn. El frontend se hace por separado; coordiná el contrato con el equipo antes de modificar las rutas.
+
+El sistema cubre registro, login, consulta de disponibilidad, reserva, confirmación por correo y cancelación. El dueño administra las franjas y los turnos. Los pagos se hacen en el local, fuera del sistema.
+
+### Base de datos
+
+- **Por ahora se usa SQLite**, en un archivo local, para desarrollar y probar.
+- **El paso a PostgreSQL es una tarea posterior.** No te conectes a PostgreSQL ni lo configures hasta que el desarrollador lo indique.
+- Escribí el código para que el cambio sea simple: la URL de la base va en una variable de entorno, todo el acceso a datos pasa por `repositories/` y no se usan funciones exclusivas de SQLite. Cambiar de base debería ser cambiar la URL y correr las migraciones.
+- La librería de acceso a datos y migraciones se propone en el plan y se agrega solo con el OK del desarrollador.
+- Diferencias que hay que tener en cuenta mientras se usa SQLite:
+  - SQLite no guarda la zona horaria: los instantes se guardan en UTC y se convierten en la aplicación. En PostgreSQL pasan a `timestamptz`.
+  - SQLite no bloquea filas: el bloqueo de la fila del cliente y la prueba de concurrencia real se validan después de migrar a PostgreSQL.
+  - El índice único parcial sí funciona en SQLite, así que se define desde el principio.
+
+## 2. Horarios y modelo de datos
+
+La barbería está en Entre Ríos. Usá `America/Argentina/Cordoba` para interpretar fechas y horarios de agenda. Guardá instantes como `vence_en` con zona horaria (en UTC mientras se use SQLite; `timestamptz` en PostgreSQL) y comparalos como instantes absolutos, no como cadenas ni horas sin zona.
+
+La barbería abre **de martes a sábado**, con turnos de 30 minutos:
+
+- Mañana: de 09:30 a 13:00. Último inicio: 12:30.
+- Tarde: de 16:30 a 20:00. Último inicio: 19:30.
+- Son 14 franjas por día, 70 en total. Domingo y lunes no tienen franjas.
+
+### `usuario`
+
+| Campo | Regla |
+| --- | --- |
+| id | Clave primaria |
+| nombre, apellido, celular | Datos del cliente |
+| email | Único. Normalizar antes de guardar y buscar |
+| rol | `cliente` o `admin` |
+| contrasena_hash | Nunca guardar ni exponer la contraseña en texto plano |
+
+### `franja_horaria`
+
+| Campo | Regla |
+| --- | --- |
+| id | Clave primaria |
+| dia | Día de la semana |
+| hora | Hora local de inicio del bloque |
+| habilitada | Indica si se pueden tomar nuevas reservas en esta franja |
+
+La combinación `(dia, hora)` es única. La franja es una **plantilla semanal**: una reserva no cambia `habilitada`. Si una franja ya tiene turnos asociados, no editar su día ni su hora ni borrarla. Para cambiar el horario, deshabilitá la anterior y usá la franja que corresponda. Los turnos existentes conservan su horario y pueden continuar su flujo normal.
+
+### `turno`
+
+| Campo | Regla |
+| --- | --- |
+| id | Clave primaria |
+| usuario_id | FK obligatoria a `usuario` |
+| franja_horaria_id | FK obligatoria a `franja_horaria` |
+| fecha | Fecha local concreta de la reserva |
+| estado | Uno de los estados definidos abajo |
+| codigo_verificacion_hash | Huella del código de confirmación; no se devuelve por API |
+| intentos_codigo | Intentos fallidos; empieza en cero |
+| ultimo_envio_codigo_en | Instante del último intento de envío para limitar reenvíos |
+| vence_en | Instante hasta el que se puede confirmar |
+| detalle | Observación opcional |
+
+Los turnos se conservan como historial. El estado describe la **reserva**, no la asistencia. Para separar **Próximos** de **Historial**, compará el inicio del turno con la hora actual. Un turno cuyo horario ya empezó conserva su estado: **confirmado no significa atendido**. Un pendiente con plazo vencido se muestra como `vencido` aunque todavía no se haya actualizado la fila. No hay botón para marcar asistencia ni se necesita una tarea programada para mover turnos al historial.
+
+### Estados y transiciones
+
+| Estado de origen | Transición permitida |
+| --- | --- |
+| `pendiente` | A `confirmado` con código válido a tiempo; a `vencido` al vencer el plazo o agotar 5 intentos; a `cancelado` si el admin lo cancela antes del inicio |
+| `confirmado` | A `cancelacion_solicitada` si lo pide el titular; a `cancelado` si lo cancela el admin. En ambos casos, antes del inicio |
+| `cancelacion_solicitada` | A `cancelado` si el admin acepta o a `confirmado` si rechaza, siempre antes del inicio |
+| `cancelado`, `vencido` | No admiten cambios |
+
+Una solicitud de cancelación **no libera el cupo**. Si el turno empieza sin que el dueño responda, la solicitud queda visible en el historial y sale de su lista de acciones pendientes. Al cancelar se libera el cupo futuro, pero solo vuelve a ofrecerse si la franja sigue habilitada.
+
+## 3. Flujo de reserva
+
+1. **Disponibilidad.** Aceptá fechas desde hoy hasta 30 días corridos después, inclusive, según la fecha local de la barbería. Para ese día, ofrecé únicamente franjas habilitadas cuyo inicio todavía no haya llegado. Excluí los confirmados, las cancelaciones solicitadas y los pendientes vigentes. La lista es orientativa: volvé a validar al crear el turno.
+2. **Reserva.** El frontend manda `fecha` y `franja_horaria_id`; sacá el `usuario_id` de la sesión. Validá la fecha, el día de la semana, la franja habilitada y que el horario sea futuro. Permití **hasta 2 turnos activos futuros por cliente**: cuentan los confirmados, las cancelaciones solicitadas y los pendientes vigentes. No cuentes turnos ya iniciados, cancelados ni pendientes vencidos.
+3. **Concurrencia.** En una misma transacción, serializá las altas del mismo cliente bloqueando su fila antes de contar el cupo. Coordiná la lectura de la franja con la operación que la deshabilita para no aceptar altas después de que quede cerrada. Marcá como `vencido` el pendiente expirado de ese horario, si lo hay, e insertá la nueva reserva. La defensa final contra duplicados es un **índice único parcial** (funciona en SQLite y en PostgreSQL) sobre `(fecha, franja_horaria_id)` para `pendiente`, `confirmado` y `cancelacion_solicitada`. No uses la hora actual en el índice. Devolvé `409` si el horario se ocupó o si se alcanzó el cupo, con errores distintos para que el frontend sepa qué mostrar.
+4. **Código y plazo.** Creá la reserva como `pendiente`, con un código aleatorio de un solo uso. El plazo es **10 minutos o hasta el inicio del turno, lo que ocurra primero**. Protegé la huella del código corto con un secreto del entorno. Enviá el correo después de confirmar la transacción. Si falla el envío, devolvé igual la reserva creada con `correo_enviado: false`; el cliente no tiene que volver a reservar.
+5. **Confirmación y reenvío.** Solo el titular puede confirmar o reenviar mientras el turno esté pendiente y vigente. Validá código, plazo y estado de forma atómica. Al quinto intento fallido, marcá el turno como `vencido` y liberá el cupo. Al confirmar, invalidá el código. Permití un reenvío como máximo por minuto y por turno. Generá un código nuevo, invalidá el anterior y respetá el plazo y el contador de intentos existentes. No mantengas la transacción abierta durante el envío del correo.
+6. **Cancelación.** El cliente solicita la cancelación de un confirmado propio. El dueño puede aceptar o rechazar la solicitud y también cancelar directamente un turno futuro activo. Validá titularidad, rol, estado y hora de inicio en backend. Hacé el cambio de estado de manera atómica.
+
+No hace falta una tabla de notificaciones: el correo de verificación se envía desde el backend.
+
+## 4. Capas y seguridad
+
+- `models/`: entidades, relaciones, restricciones y migraciones o su configuración.
+- `repositories/`: consultas, persistencia y transacciones.
+- `services/`: reglas de negocio, titularidad, transiciones y coordinación con el correo. Sin SQL directo.
+- `controllers/`: routers de FastAPI, validación de entrada y respuestas HTTP. Sin lógica de negocio.
+- `security/`: hash de contraseñas, JWT y dependencias de autenticación y rol. No agregar tablas de permisos.
+
+Usá **pwdlib con Argon2** para contraseñas y **PyJWT** para tokens. El token de acceso dura **30 minutos** y lleva el ID del usuario en `sub` y el vencimiento en `exp`; no contiene permisos. Validá firma y expiración, consultá el rol vigente en la base y usá dependencias de FastAPI para exigir sesión o admin. Las claves van en variables de entorno. No incluir contraseñas, códigos ni sus hashes en respuestas o logs.
+
+- **Cliente:** puede registrarse, ver disponibilidad, reservar, confirmar, reenviar el código, ver sus turnos y solicitar la cancelación de un turno propio.
+- **Admin:** se crea fuera del registro público, con la contraseña hasheada. Puede ver la agenda completa, resolver solicitudes, cancelar y habilitar o deshabilitar franjas.
+- El registro público nunca acepta un rol elegido por el cliente. Los servicios validan la titularidad; no alcanza con ocultar botones en el frontend.
+
+## 5. Contrato mínimo con el frontend
+
+| Ruta | Entrada y resultado |
+| --- | --- |
+| `POST /auth/registro` | Datos de registro; crea solo clientes |
+| `POST /auth/login` | Email y contraseña; devuelve token de acceso |
+| `GET /disponibilidad?fecha=YYYY-MM-DD` | Devuelve franjas libres con `franja_horaria_id` y `hora` |
+| `GET /mis-turnos` | Devuelve los turnos propios separados en próximos e historial |
+| `POST /turnos` | Recibe `fecha` y `franja_horaria_id`; devuelve `201` con `id`, `estado`, `vence_en` y `correo_enviado` |
+| `POST /turnos/{id}/confirmar` | Recibe `codigo`; devuelve el estado resultante o un error de validación |
+| `POST /turnos/{id}/reenviar-codigo` | Devuelve el resultado del envío y el mismo `vence_en` |
+| `POST /turnos/{id}/solicitar-cancelacion` | Pasa a `cancelacion_solicitada` |
+| `GET /admin/turnos?fecha=YYYY-MM-DD` | Devuelve la agenda de esa fecha |
+| `POST /admin/turnos/{id}/cancelar` | Cancela directamente o acepta la solicitud |
+| `POST /admin/turnos/{id}/rechazar-cancelacion` | Devuelve a `confirmado` |
+| `PATCH /admin/franjas/{id}` | Recibe `habilitada`; afecta solo las nuevas reservas |
+
+Usá fechas `YYYY-MM-DD`, horas de agenda `HH:MM` y fecha-hora ISO 8601 con zona para `vence_en`. `correo_enviado` indica que el servicio de correo aceptó el mensaje, no que llegó a la bandeja. Sin sesión válida: `401`. Sin rol para una ruta de admin: `403`. Para un turno ajeno en rutas del cliente, responder igual que si no existiera: `404`. Ante `409` por horario ocupado, el frontend refresca la disponibilidad.
+
+## 6. Orden de trabajo y pruebas
+
+Primero presentar el plan y esperar el OK. Definir modelos, migraciones y capas. Después implementar autenticación, disponibilidad y la reserva; por último, confirmar, reenviar y cancelar. Todo esto se desarrolla y prueba con SQLite.
+
+Cuando el desarrollador lo indique, la tarea siguiente es **migrar a PostgreSQL**: cambiar la URL, correr las migraciones, verificar el bloqueo de filas y `timestamptz`, y repetir todas las pruebas, incluidas las de concurrencia.
+
+- Dos clientes reservan a la vez el mismo horario: uno obtiene `201`, el otro `409` (prueba real de concurrencia, en PostgreSQL). La misma franja en fechas diferentes se puede reservar.
+- Un cliente con un turno activo intenta reservar dos horarios en paralelo: solo uno pasa (en PostgreSQL). Los turnos pasados y pendientes vencidos no cuentan para el cupo.
+- Un pendiente vencido libera el horario sin esperar una tarea programada; el código viejo no confirma nada.
+- Si el turno empieza antes de que pasen 10 minutos, el código vence al inicio. Al quinto intento fallido se libera el horario.
+- El reenvío invalida el código anterior sin alterar el plazo ni el contador. Si falla el correo, no se crea otro turno.
+- Un confirmado que ya empezó va al historial y no se puede cancelar. Una solicitud abierta conserva el cupo; aceptar la libera y rechazarla mantiene la reserva.
+- Cambiar la plantilla semanal no mueve turnos existentes. No se ofrecen turnos fuera de horario, los lunes, los domingos ni pasados los 30 días.
+- Un cliente no puede operar sobre turnos ajenos ni acceder a rutas de admin.
+
+Fuera de alcance: pagos, WhatsApp, feriados y cierres puntuales, múltiples barberos, carga manual de turnos, asistencia, refresh tokens, recuperación de contraseña y desarrollo del frontend.
+
+## 7. Reglas de trabajo
+
+- Escribí clases, funciones y tablas con nombres claros en español.
+- No sumes dependencias ni funciones fuera del alcance sin acordarlo.
+- No hagas commits por tu cuenta. Después de cada cambio, indicá qué archivos tocaste, qué pruebas corriste, qué quedó pendiente y si sugerís un commit.
