@@ -1,0 +1,150 @@
+from typing import Annotated
+
+from fastapi import Depends, Request
+from sqlalchemy.orm import Session
+
+from model.usuario import Usuario
+from repositories.database import obtener_sesion
+from repositories.franjas import FranjaRepository
+from repositories.permisos import PermisoRepository
+from repositories.roles import RolRepository
+from repositories.turnos import TurnoRepository
+from repositories.usuarios import UsuarioRepository
+from services.autenticacion import AutenticacionService
+from services.correo import CorreoService
+from services.disponibilidad import DisponibilidadService
+from services.franjas import FranjaService
+from services.jwt import JWTService
+from services.permisos import PermisoService
+from services.roles import RolService
+from services.turnos import TurnoService
+from services.usuarios import UsuarioService
+from utils.errores import ErrorApi
+
+SessionDep = Annotated[Session, Depends(obtener_sesion)]
+
+
+def obtener_repositorio_usuarios(sesion: SessionDep) -> UsuarioRepository:
+    return UsuarioRepository(sesion)
+
+
+def obtener_repositorio_roles(sesion: SessionDep) -> RolRepository:
+    return RolRepository(sesion)
+
+
+def obtener_repositorio_permisos(sesion: SessionDep) -> PermisoRepository:
+    return PermisoRepository(sesion)
+
+
+def obtener_repositorio_franjas(sesion: SessionDep) -> FranjaRepository:
+    return FranjaRepository(sesion)
+
+
+def obtener_repositorio_turnos(sesion: SessionDep) -> TurnoRepository:
+    return TurnoRepository(sesion)
+
+
+UsuarioRepositoryDep = Annotated[
+    UsuarioRepository, Depends(obtener_repositorio_usuarios)
+]
+RolRepositoryDep = Annotated[RolRepository, Depends(obtener_repositorio_roles)]
+PermisoRepositoryDep = Annotated[
+    PermisoRepository, Depends(obtener_repositorio_permisos)
+]
+FranjaRepositoryDep = Annotated[
+    FranjaRepository, Depends(obtener_repositorio_franjas)
+]
+TurnoRepositoryDep = Annotated[
+    TurnoRepository, Depends(obtener_repositorio_turnos)
+]
+
+
+def obtener_servicio_jwt() -> JWTService:
+    return JWTService()
+
+
+def obtener_servicio_correo() -> CorreoService:
+    return CorreoService()
+
+
+JWTServiceDep = Annotated[JWTService, Depends(obtener_servicio_jwt)]
+CorreoServiceDep = Annotated[CorreoService, Depends(obtener_servicio_correo)]
+
+
+def obtener_servicio_autenticacion(
+    usuarios: UsuarioRepositoryDep,
+    roles: RolRepositoryDep,
+    jwt: JWTServiceDep,
+) -> AutenticacionService:
+    return AutenticacionService(usuarios, roles, jwt)
+
+
+def obtener_servicio_usuarios(
+    usuarios: UsuarioRepositoryDep,
+    roles: RolRepositoryDep,
+) -> UsuarioService:
+    return UsuarioService(usuarios, roles)
+
+
+def obtener_servicio_roles(
+    roles: RolRepositoryDep,
+    permisos: PermisoRepositoryDep,
+) -> RolService:
+    return RolService(roles, permisos)
+
+
+def obtener_servicio_permisos(
+    permisos: PermisoRepositoryDep,
+) -> PermisoService:
+    return PermisoService(permisos)
+
+
+def obtener_servicio_franjas(
+    franjas: FranjaRepositoryDep,
+) -> FranjaService:
+    return FranjaService(franjas)
+
+
+def obtener_servicio_disponibilidad(
+    franjas: FranjaRepositoryDep,
+    turnos: TurnoRepositoryDep,
+) -> DisponibilidadService:
+    return DisponibilidadService(franjas, turnos)
+
+
+def obtener_servicio_turnos(
+    turnos: TurnoRepositoryDep,
+    franjas: FranjaRepositoryDep,
+    usuarios: UsuarioRepositoryDep,
+    correo: CorreoServiceDep,
+) -> TurnoService:
+    return TurnoService(turnos, franjas, usuarios, correo)
+
+
+AutenticacionServiceDep = Annotated[
+    AutenticacionService, Depends(obtener_servicio_autenticacion)
+]
+UsuarioServiceDep = Annotated[UsuarioService, Depends(obtener_servicio_usuarios)]
+RolServiceDep = Annotated[RolService, Depends(obtener_servicio_roles)]
+PermisoServiceDep = Annotated[PermisoService, Depends(obtener_servicio_permisos)]
+FranjaServiceDep = Annotated[FranjaService, Depends(obtener_servicio_franjas)]
+DisponibilidadServiceDep = Annotated[
+    DisponibilidadService, Depends(obtener_servicio_disponibilidad)
+]
+TurnoServiceDep = Annotated[TurnoService, Depends(obtener_servicio_turnos)]
+
+
+def obtener_usuario_actual(request: Request) -> Usuario:
+    """Recupera el usuario que dejó el middleware de JWT en ``request.state``."""
+    usuario = getattr(request.state, "usuario", None)
+    if usuario is None:
+        raise ErrorApi(
+            401,
+            "no_autenticado",
+            "Se requiere una sesión válida.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return usuario
+
+
+UsuarioActualDep = Annotated[Usuario, Depends(obtener_usuario_actual)]

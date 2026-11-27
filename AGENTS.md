@@ -34,8 +34,23 @@ La barbería abre **de martes a sábado**, con turnos de 30 minutos:
 | id | Clave primaria |
 | nombre, apellido, celular | Datos del cliente |
 | email | Único. Normalizar antes de guardar y buscar |
-| rol | `cliente` o `admin` |
 | contrasena_hash | Nunca guardar ni exponer la contraseña en texto plano |
+| creado_en | Instante UTC del alta |
+| roles | Relación N:M con `rol` a través de `usuario_rol`; **no hay campo `rol`** |
+
+### `rol`, `permiso` y relaciones
+
+| Tabla | Regla |
+| --- | --- |
+| `rol` | `id`, `nombre` único, `descripcion` opcional. Base: `cliente` y `admin` |
+| `permiso` | `id`, `nombre` único, `descripcion` opcional. Catálogo por grupos funcionales |
+| `usuario_rol` | PK `(usuario_id, rol_id)`; un usuario puede tener varios roles |
+| `rol_permiso` | PK `(rol_id, permiso_id)`; un rol puede tener varios permisos |
+
+Los permisos sembrados son `turnos_propios`, `gestionar_turnos`,
+`gestionar_franjas`, `gestionar_usuarios`, `gestionar_roles` y
+`gestionar_permisos`. `cliente` recibe `turnos_propios`; `admin` recibe los cinco
+permisos de gestión. Un usuario sin permiso para una acción responde `403`.
 
 ### `franja_horaria`
 
@@ -87,18 +102,70 @@ Una solicitud de cancelación **no libera el cupo**. Si el turno empieza sin que
 
 No hace falta una tabla de notificaciones: el correo de verificación se envía desde el backend.
 
-## 4. Capas y seguridad
+## 4. Estructura, capas y seguridad
 
-- `models/`: entidades, relaciones, restricciones y migraciones o su configuración.
-- `repositories/`: consultas, persistencia y transacciones.
-- `services/`: reglas de negocio, titularidad, transiciones y coordinación con el correo. Sin SQL directo.
-- `controllers/`: routers de FastAPI, validación de entrada y respuestas HTTP. Sin lógica de negocio.
-- `security/`: hash de contraseñas, JWT y dependencias de autenticación y rol. No agregar tablas de permisos.
+Árbol de referencia. Los nombres de routers, clases, funciones y tablas siguen
+siendo en español:
 
-Usá **pwdlib con Argon2** para contraseñas y **PyJWT** para tokens. El token de acceso dura **30 minutos** y lleva el ID del usuario en `sub` y el vencimiento en `exp`; no contiene permisos. Validá firma y expiración, consultá el rol vigente en la base y usá dependencias de FastAPI para exigir sesión o admin. Las claves van en variables de entorno. No incluir contraseñas, códigos ni sus hashes en respuestas o logs.
+```
+main.py                 app FastAPI, middlewares, routers y health check
+dependencies.py         SessionDep, repositorios, servicios y usuario actual
+api/
+  login.py              POST /auth/registro y /auth/login
+  usuarios.py           administración de usuarios y asignación de roles
+  roles.py              administración de roles y asignación de permisos
+  permisos.py           administración del catálogo de permisos
+  disponibilidad.py     GET /disponibilidad
+  turnos.py             rutas del cliente
+  admin.py              agenda, cancelaciones y franjas
+  model/                esquemas Pydantic de entrada y salida
+  middlewares/
+    auth.py             validación global del JWT
+    protected.py        decorador @protected(permiso=...)
+    logging.py          registro de método, ruta, estado y duración
+model/
+  base.py               Base declarativa
+  tipos.py              enums y tipo FechaHoraUTC
+  usuario.py            tabla usuario
+  rol.py                rol, permiso, usuario_rol, rol_permiso y constantes
+  franja_horaria.py     plantilla semanal
+  turno.py              reservas
+  esquemas/             esquemas Pydantic (auth, usuarios, roles, turnos, etc.)
+repositories/
+  database.py           engine, SesionLocal y obtener_sesion
+  transacciones.py      contextmanager de commit/rollback
+  usuarios.py  roles.py  permisos.py  franjas.py  turnos.py  seed.py
+services/
+  autenticacion.py  usuarios.py  roles.py  permisos.py
+  jwt.py  correo.py  disponibilidad.py  turnos.py  franjas.py
+utils/
+  configuracion.py  errores.py  tiempo.py  contrasenas.py  codigos.py  emails.py
+scripts/inicializar.py  seed manual (no se ejecuta al arrancar la app)
+tests/                  pytest; hoy vacío, lo escribe el desarrollador
+docs/                   jwt.md, pruebas.md, roles_y_permisos.md
+alembic/                migraciones
+```
 
-- **Cliente:** puede registrarse, ver disponibilidad, reservar, confirmar, reenviar el código, ver sus turnos y solicitar la cancelación de un turno propio.
-- **Admin:** se crea fuera del registro público, con la contraseña hasheada. Puede ver la agenda completa, resolver solicitudes, cancelar y habilitar o deshabilitar franjas.
+Reglas de capas:
+
+- `model/`: tablas, relaciones, restricciones y esquemas Pydantic en `model/esquemas/`.
+- `repositories/`: engine, consultas, persistencia, transacciones y datos del seed. Clases con el `Session` inyectado. Sin reglas de negocio.
+- `services/`: reglas de negocio, titularidad, transiciones y coordinación con el correo. Clases con repositorios inyectados. Sin SQL directo.
+- `api/`: routers de FastAPI. Validación de entrada con Pydantic y respuestas HTTP. Sin lógica de negocio.
+- `dependencies.py`: alias `Annotated` para inyectar sesión, repositorios, servicios y usuario actual.
+- `utils/`: helpers sin estado de dominio.
+
+Usá **pwdlib con Argon2** para contraseñas y **PyJWT** para tokens. El token de
+acceso dura **30 minutos** y lleva el ID del usuario en `sub` y el vencimiento en
+`exp`; **no contiene permisos**. `JWTAuthMW` valida firma y expiración con el
+reloj de la aplicación y busca el usuario y sus permisos vigentes en la base.
+Los endpoints se protegen con `@protected` o `@protected(permiso="...")`. Las
+claves van en variables de entorno. No incluir contraseñas, códigos ni sus
+hashes en respuestas o logs.
+
+- **Cliente:** puede registrarse, ver disponibilidad, reservar, confirmar, reenviar el código, ver sus turnos y solicitar la cancelación de un turno propio. Requiere `turnos_propios`.
+- **Admin:** se crea fuera del registro público, con la contraseña hasheada. Puede ver la agenda completa, resolver solicitudes, cancelar y habilitar o deshabilitar franjas. Requiere los permisos de gestión correspondientes.
+- **Roles intermedios:** se crean con permisos parciales, sin tocar código. Un rol con solo `gestionar_turnos` ve la agenda pero no puede cambiar franjas.
 - El registro público nunca acepta un rol elegido por el cliente. Los servicios validan la titularidad; no alcanza con ocultar botones en el frontend.
 
 ## 5. Contrato mínimo con el frontend
@@ -116,13 +183,25 @@ Usá **pwdlib con Argon2** para contraseñas y **PyJWT** para tokens. El token d
 | `GET /admin/turnos?fecha=YYYY-MM-DD` | Devuelve la agenda de esa fecha |
 | `POST /admin/turnos/{id}/cancelar` | Cancela directamente o acepta la solicitud |
 | `POST /admin/turnos/{id}/rechazar-cancelacion` | Devuelve a `confirmado` |
+| `GET /admin/franjas` | Devuelve las 70 franjas de la plantilla semanal |
 | `PATCH /admin/franjas/{id}` | Recibe `habilitada`; afecta solo las nuevas reservas |
+| `GET/POST /usuarios` | Lista o crea usuarios; crea con roles opcionales |
+| `GET/PATCH/DELETE /usuarios/{id}` | Consulta, edita o elimina un usuario |
+| `POST/DELETE /usuarios/{id}/roles/{rol_id}` | Asigna o quita un rol |
+| `GET/POST /roles` | Lista o crea roles con permisos opcionales |
+| `GET/PATCH/DELETE /roles/{id}` | Consulta, edita o elimina un rol |
+| `POST/DELETE /roles/{id}/permisos/{permiso_id}` | Asigna o quita un permiso |
+| `GET/POST /permisos` | Lista o crea permisos |
+| `GET/PATCH/DELETE /permisos/{id}` | Consulta, edita o elimina un permiso |
+| `GET /salud` | Health check público |
 
-Usá fechas `YYYY-MM-DD`, horas de agenda `HH:MM` y fecha-hora ISO 8601 con zona para `vence_en`. `correo_enviado` indica que el servicio de correo aceptó el mensaje, no que llegó a la bandeja. Sin sesión válida: `401`. Sin rol para una ruta de admin: `403`. Para un turno ajeno en rutas del cliente, responder igual que si no existiera: `404`. Ante `409` por horario ocupado, el frontend refresca la disponibilidad.
+Usá fechas `YYYY-MM-DD`, horas de agenda `HH:MM` y fecha-hora ISO 8601 con zona para `vence_en`. `correo_enviado` indica que el servicio de correo aceptó el mensaje, no que llegó a la bandeja. Sin sesión válida: `401`. Con sesión válida pero sin el permiso de la ruta: `403`. Para un turno ajeno en rutas del cliente, responder igual que si no existiera: `404`. Ante `409` por horario ocupado, el frontend refresca la disponibilidad. Los errores de negocio llevan `detail` con `codigo` y `mensaje`.
 
 ## 6. Orden de trabajo y pruebas
 
 Primero presentar el plan y esperar el OK. Definir modelos, migraciones y capas. Después implementar autenticación, disponibilidad y la reserva; por último, confirmar, reenviar y cancelar. Todo esto se desarrolla y prueba con SQLite.
+
+El proyecto no incluye tests: `tests/` está reservado y el desarrollador los escribe. Las guías de `docs/` describen JWT, cómo probar y cómo funcionan roles y permisos. Cualquier cambio de estructura se refleja primero en este archivo y después en `README.md`.
 
 Cuando el desarrollador lo indique, la tarea siguiente es **migrar a PostgreSQL**: cambiar la URL, correr las migraciones, verificar el bloqueo de filas y `timestamptz`, y repetir todas las pruebas, incluidas las de concurrencia.
 

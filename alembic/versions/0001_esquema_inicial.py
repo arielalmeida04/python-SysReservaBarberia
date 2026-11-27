@@ -1,4 +1,4 @@
-"""Esquema inicial del sistema de reservas.
+"""Esquema inicial del sistema de reservas con RBAC.
 
 Revision ID: 0001_esquema_inicial
 Revises:
@@ -26,12 +26,8 @@ def upgrade() -> None:
         sa.Column("apellido", sa.String(length=80), nullable=False),
         sa.Column("celular", sa.String(length=30), nullable=False),
         sa.Column("email", sa.String(length=254), nullable=False),
-        sa.Column("rol", sa.String(length=20), nullable=False),
         sa.Column("contrasena_hash", sa.String(length=255), nullable=False),
         sa.Column("creado_en", sa.DateTime(timezone=True), nullable=False),
-        sa.CheckConstraint(
-            "rol IN ('cliente', 'admin')", name="ck_usuario_rol"
-        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("email", name="uq_usuario_email"),
     )
@@ -114,8 +110,56 @@ def upgrade() -> None:
         postgresql_where=sa.text(CONDICION_ACTIVOS),
     )
 
+    op.create_table(
+        "rol",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("nombre", sa.String(length=50), nullable=False),
+        sa.Column("descripcion", sa.String(length=255), nullable=True),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("nombre", name="uq_rol_nombre"),
+    )
+
+    op.create_table(
+        "permiso",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("nombre", sa.String(length=80), nullable=False),
+        sa.Column("descripcion", sa.String(length=255), nullable=True),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("nombre", name="uq_permiso_nombre"),
+    )
+
+    op.create_table(
+        "usuario_rol",
+        sa.Column("usuario_id", sa.Integer(), nullable=False),
+        sa.Column("rol_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["usuario_id"], ["usuario.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["rol_id"], ["rol.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("usuario_id", "rol_id"),
+    )
+
+    op.create_table(
+        "rol_permiso",
+        sa.Column("rol_id", sa.Integer(), nullable=False),
+        sa.Column("permiso_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["rol_id"], ["rol.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["permiso_id"], ["permiso.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("rol_id", "permiso_id"),
+    )
+
 
 def downgrade() -> None:
+    op.drop_table("rol_permiso")
+    op.drop_table("usuario_rol")
+    op.drop_table("permiso")
+    op.drop_table("rol")
     op.drop_index("uq_turno_fecha_franja_activo", table_name="turno")
     op.drop_index("ix_turno_usuario_estado", table_name="turno")
     op.drop_index("ix_turno_fecha", table_name="turno")

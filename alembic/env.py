@@ -3,11 +3,11 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from app.config import configuracion
-from app.db import Base
+from model.base import Base
+from utils.configuracion import configuracion
 
 # Registra todos los modelos en Base.metadata.
-import app.models  # noqa: F401,E402
+import model  # noqa: F401,E402
 
 config = context.config
 

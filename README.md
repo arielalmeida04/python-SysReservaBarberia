@@ -10,7 +10,7 @@ migrar a PostgreSQL cambiando `URL_BASE_DATOS` y corriendo las migraciones.
 ## Requisitos
 
 - Python 3.13
-- Las dependencias de `requirements.txt` / `requirements-dev.txt`
+- Dependencias de `requirements.txt` / `requirements-dev.txt`
 
 ## Puesta en marcha
 
@@ -23,18 +23,22 @@ pip install -r requirements-dev.txt
 cp .env.example .env   # solo si no existe .env
 
 alembic upgrade head
-python -m app.scripts.inicializar
+python -m scripts.inicializar
 
-uvicorn app.main:app --reload
+uvicorn main:app --reload
 ```
 
 La documentación interactiva queda en `http://127.0.0.1:8000/docs`.
 
-`python -m app.scripts.inicializar` es idempotente:
+El arranque de la app **no siembra datos**: el sembrado es manual. Ejecutar
+`python -m scripts.inicializar` todas las veces que haga falta, porque es
+idempotente:
 
+- crea roles, permisos y sus relaciones;
 - crea las **70 franjas** (martes a sábado, 09:30–12:30 y 16:30–19:30);
 - crea o actualiza el **administrador** con `ADMIN_EMAIL` y `ADMIN_CONTRASENA`
-  del entorno. El registro público nunca crea administradores.
+  del entorno, y le asigna el rol `admin`. El registro público nunca crea
+  administradores.
 
 ## Configuración (`.env`)
 
@@ -65,24 +69,32 @@ de desarrollo configurando las variables `SMTP_*`.
 ## API
 
 Todas las rutas salvo registro, login y `/salud` requieren
-`Authorization: Bearer <token>`. Las rutas de administración además exigen rol
-`admin` (se consulta el rol vigente en la base en cada request).
+`Authorization: Bearer <token>`. El token no contiene roles ni permisos: el
+middleware consulta los vigentes en la base en cada request.
 
-| Método y ruta | Acceso | Descripción |
+| Método y ruta | Permiso | Descripción |
 | --- | --- | --- |
-| `POST /auth/registro` | Público | Crea un cliente. No acepta `rol`. |
+| `POST /auth/registro` | Público | Crea un cliente con el rol `cliente`. No acepta roles. |
 | `POST /auth/login` | Público | Devuelve `access_token` (30 min). |
-| `GET /disponibilidad?fecha=YYYY-MM-DD` | Cliente | Franjas libres del día. |
-| `GET /mis-turnos` | Cliente | Turnos propios en `proximos` e `historial`. |
-| `POST /turnos` | Cliente | Crea una reserva pendiente y envía el código. |
-| `POST /turnos/{id}/confirmar` | Cliente | Confirma con el código de 6 dígitos. |
-| `POST /turnos/{id}/reenviar-codigo` | Cliente | Reenvía; máximo 1 vez por minuto. |
-| `POST /turnos/{id}/solicitar-cancelacion` | Cliente | Pasa a `cancelacion_solicitada`. |
-| `GET /admin/turnos?fecha=YYYY-MM-DD` | Admin | Agenda completa de la fecha. |
-| `POST /admin/turnos/{id}/cancelar` | Admin | Cancela o acepta una solicitud. |
-| `POST /admin/turnos/{id}/rechazar-cancelacion` | Admin | Vuelve a `confirmado`. |
-| `GET /admin/franjas` | Admin | Lista las 70 franjas (apoyo a la gestión). |
-| `PATCH /admin/franjas/{id}` | Admin | Recibe `habilitada`; afecta nuevas reservas. |
+| `GET /disponibilidad?fecha=YYYY-MM-DD` | `turnos_propios` | Franjas libres del día. |
+| `GET /mis-turnos` | `turnos_propios` | Turnos propios en `proximos` e `historial`. |
+| `POST /turnos` | `turnos_propios` | Crea una reserva pendiente y envía el código. |
+| `POST /turnos/{id}/confirmar` | `turnos_propios` | Confirma con el código de 6 dígitos. |
+| `POST /turnos/{id}/reenviar-codigo` | `turnos_propios` | Reenvía; máximo 1 vez por minuto. |
+| `POST /turnos/{id}/solicitar-cancelacion` | `turnos_propios` | Pasa a `cancelacion_solicitada`. |
+| `GET /admin/turnos?fecha=YYYY-MM-DD` | `gestionar_turnos` | Agenda completa de la fecha. |
+| `POST /admin/turnos/{id}/cancelar` | `gestionar_turnos` | Cancela o acepta una solicitud. |
+| `POST /admin/turnos/{id}/rechazar-cancelacion` | `gestionar_turnos` | Vuelve a `confirmado`. |
+| `GET /admin/franjas` | `gestionar_franjas` | Lista las 70 franjas. |
+| `PATCH /admin/franjas/{id}` | `gestionar_franjas` | Recibe `habilitada`; afecta nuevas reservas. |
+| `GET/POST /usuarios` | `gestionar_usuarios` | Lista o crea usuarios con roles opcionales. |
+| `GET/PATCH/DELETE /usuarios/{id}` | `gestionar_usuarios` | Consulta, edita o elimina un usuario. |
+| `POST/DELETE /usuarios/{id}/roles/{rol_id}` | `gestionar_usuarios` | Asigna o quita un rol. |
+| `GET/POST /roles` | `gestionar_roles` | Lista o crea roles con permisos opcionales. |
+| `GET/PATCH/DELETE /roles/{id}` | `gestionar_roles` | Consulta, edita o elimina un rol. |
+| `POST/DELETE /roles/{id}/permisos/{permiso_id}` | `gestionar_roles` | Asigna o quita un permiso. |
+| `GET/POST /permisos` | `gestionar_permisos` | Lista o crea permisos. |
+| `GET/PATCH/DELETE /permisos/{id}` | `gestionar_permisos` | Consulta, edita o elimina un permiso. |
 | `GET /salud` | Público | Estado del servicio. |
 
 Formatos: fechas `YYYY-MM-DD`, horas `HH:MM` y fecha-hora ISO 8601 con zona
@@ -103,15 +115,35 @@ Códigos principales:
 
 - `401 no_autenticado` / `token_invalido`
 - `403 sin_permiso`
-- `404 turno_no_encontrado` / `franja_no_encontrada`
+- `404 turno_no_encontrado` / `franja_no_encontrada` /
+  `usuario_no_encontrado` / `rol_no_encontrado` / `permiso_no_encontrado`
 - `409 horario_ocupado` / `limite_turnos` / `franja_deshabilitada` /
-  `estado_invalido` / `turno_iniciado` / `plazo_vencido` / `codigo_agotado`
+  `estado_invalido` / `turno_iniciado` / `plazo_vencido` / `codigo_agotado` /
+  `email_duplicado` / `rol_duplicado` / `permiso_duplicado` /
+  `rol_base` / `permiso_base` / `rol_con_usuarios` / `permiso_asignado`
 - `400 codigo_invalido` (incluye `intentos_restantes`) /
   `fecha_fuera_de_rango` / `dia_no_habilitado` /
   `franja_no_corresponde_al_dia` / `horario_pasado`
 - `429 reenvio_reciente` (incluye `segundos_restantes`)
 
 Ante `409 horario_ocupado`, el frontend debe refrescar la disponibilidad.
+
+## Roles y permisos
+
+El modelo usa RBAC con `usuario_rol` y `rol_permiso`; `usuario` no tiene campo
+`rol`. Permisos sembrados por grupos funcionales:
+
+- `turnos_propios`
+- `gestionar_turnos`
+- `gestionar_franjas`
+- `gestionar_usuarios`
+- `gestionar_roles`
+- `gestionar_permisos`
+
+Roles base: `cliente` (`turnos_propios`) y `admin` (los cinco permisos de
+gestión). Se pueden crear roles intermedios, por ejemplo un `recepcionista` con
+solo `gestionar_turnos`. Los roles y permisos base no se pueden renombrar ni
+eliminar. Ver `docs/roles_y_permisos.md`.
 
 ## Reglas de negocio
 
@@ -140,6 +172,51 @@ Ante `409 horario_ocupado`, el frontend debe refrescar la disponibilidad.
   activos es la defensa final contra duplicados (funciona en SQLite y en
   PostgreSQL).
 
+## Estructura
+
+```text
+main.py                 app FastAPI, middlewares y routers
+dependencies.py         inyección de sesión, repositorios, servicios y usuario
+api/
+  login.py              registro y login
+  usuarios.py           administración de usuarios y roles asignados
+  roles.py              administración de roles y permisos asignados
+  permisos.py           administración del catálogo de permisos
+  disponibilidad.py     consulta de franjas libres
+  turnos.py             reserva, confirmación, reenvío y cancelación del cliente
+  admin.py              agenda, cancelaciones y franjas
+  middlewares/
+    auth.py             validación global del JWT
+    protected.py        decorador @protected(permiso=...)
+    logging.py          tiempo de respuesta
+model/
+  base.py               Base declarativa
+  tipos.py              enums y FechaHoraUTC
+  usuario.py            tabla usuario
+  rol.py                rol, permiso, usuario_rol, rol_permiso y constantes
+  franja_horaria.py     plantilla semanal
+  turno.py              reservas
+  esquemas/             esquemas Pydantic de entrada y salida
+repositories/
+  database.py           engine, SesionLocal y obtener_sesion
+  transacciones.py      commit/rollback
+  usuarios.py  roles.py  permisos.py  franjas.py  turnos.py  seed.py
+services/
+  autenticacion.py  usuarios.py  roles.py  permisos.py
+  jwt.py  correo.py  disponibilidad.py  turnos.py  franjas.py
+utils/
+  configuracion.py  errores.py  tiempo.py  contrasenas.py  codigos.py  emails.py
+scripts/inicializar.py  sembrado manual
+tests/                  reservado para pytest (vacío)
+docs/
+  jwt.md                tokens y middleware
+  pruebas.md            cómo probar
+  roles_y_permisos.md   RBAC y relaciones
+alembic/                migraciones
+```
+
+Las reglas de arquitectura y el contrato completo están en `AGENTS.md`.
+
 ## Pruebas
 
 ```bash
@@ -147,32 +224,15 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Las pruebas usan SQLite temporal, reloj simulado y un correo simulado. Son 68
-pruebas que cubren autenticación, roles, disponibilidad, reserva, límites,
-vencimientos, códigos, reenvíos, cancelaciones, agenda y franjas.
-
-Las pruebas de **concurrencia real** (dos clientes a la vez, bloqueo de fila)
-quedan pendientes para cuando se migre a PostgreSQL, como indica `AGENTS.md`.
-
-## Estructura
-
-```text
-app/
-  models/         # entidades, restricciones e índice único parcial
-  repositories/   # consultas, persistencia y transacciones
-  services/       # reglas de negocio y coordinación con el correo
-  controllers/    # routers y respuestas HTTP
-  schemas/        # entrada/salida Pydantic
-  security/       # Argon2, JWT, dependencias y HMAC de códigos
-  scripts/        # inicialización de franjas y administrador
-alembic/          # migraciones
-tests/            # pruebas con pytest
-```
+El proyecto **no incluye tests**: `tests/` está preparado y cada desarrollador
+escribe los suyos. Las pautas están en `docs/pruebas.md`. Las pruebas de
+**concurrencia real** (dos clientes a la vez, bloqueo de fila) quedan pendientes
+para cuando se migre a PostgreSQL, como indica `AGENTS.md`.
 
 ## Pendiente / decisiones a coordinar con el frontend
 
-- `GET /disponibilidad` requiere sesión. Si el frontend necesita mostrarla
-  antes del login, hay que acordar hacerla pública.
+- `GET /disponibilidad` requiere sesión y el permiso `turnos_propios`. Si el
+  frontend necesita mostrarla antes del login, hay que acordar hacerla pública.
 - No hay CORS configurado; si el frontend corre en otro origen, hay que
   acordar los orígenes permitidos.
 - La migración a PostgreSQL (URL, `timestamptz`, bloqueo de filas y pruebas de
