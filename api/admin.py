@@ -10,8 +10,9 @@ from model.esquemas.admin import (
     FranjaActualizarEntrada,
     FranjaSalida,
 )
-from model.esquemas.turnos import CancelacionSalida, ConfirmacionSalida
-from dependencies import FranjaServiceDep, TurnoServiceDep
+from model.esquemas.turnos import CancelacionSalida, ConfirmacionSalida, TurnoPresencialEntrada
+from model.esquemas.disponibilidad import DisponibilidadSalida, FranjaDisponible
+from dependencies import FranjaServiceDep, TurnoServiceDep, UsuarioActualDep, DisponibilidadServiceDep
 from model.rol import (
     PERMISO_GESTIONAR_FRANJAS,
     PERMISO_GESTIONAR_TURNOS,
@@ -19,6 +20,35 @@ from model.rol import (
 from utils import tiempo
 
 router = APIRouter(prefix="/admin", tags=["administración"])
+
+
+@router.post("/turnos", response_model=ConfirmacionSalida, status_code=201)
+@protected(permiso=PERMISO_GESTIONAR_TURNOS)
+def crear_turno_presencial(
+    datos: TurnoPresencialEntrada,
+    servicio: TurnoServiceDep,
+    usuario: UsuarioActualDep,
+):
+    turno = servicio.crear_turno_presencial(usuario, **datos.model_dump())
+    return ConfirmacionSalida(id=turno.id, estado=turno.estado)
+
+
+@router.get("/disponibilidad", response_model=DisponibilidadSalida)
+@protected(permiso=PERMISO_GESTIONAR_TURNOS)
+def consultar_disponibilidad_presencial(
+    servicio: DisponibilidadServiceDep,
+    fecha: date = Query(..., description="Fecha local YYYY-MM-DD"),
+):
+    return DisponibilidadSalida(
+        fecha=fecha,
+        franjas=[
+            FranjaDisponible(
+                franja_horaria_id=franja.id,
+                hora=tiempo.formatear_hora(franja.hora),
+            )
+            for franja in servicio.consultar(fecha)
+        ],
+    )
 
 
 @router.get("/turnos", response_model=AgendaSalida)

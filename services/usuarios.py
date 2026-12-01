@@ -1,10 +1,14 @@
 from sqlalchemy.exc import IntegrityError
 
-from model.rol import Rol
+from model.rol import (
+    Rol, ROL_ADMIN, ROL_CLIENTE,
+    PERMISO_CONSULTAR_CLIENTES, PERMISO_REGISTRAR_CLIENTES,
+)
 from model.usuario import Usuario
 from repositories.roles import RolRepository
 from repositories.transacciones import transaccion
 from repositories.usuarios import UsuarioRepository
+from services.autenticacion import AutenticacionService
 from utils.contrasenas import hashear_contrasena
 from utils.emails import normalizar_email
 from utils.errores import ErrorApi
@@ -12,16 +16,24 @@ from utils.errores import ErrorApi
 
 class UsuarioService:
     def __init__(
-        self, usuarios: UsuarioRepository, roles: RolRepository
+        self, usuarios: UsuarioRepository, roles: RolRepository, actor: Usuario
     ):
         self.usuarios = usuarios
         self.roles = roles
+        self.actor = actor
 
     def listar(self, offset: int = 0, limit: int = 100) -> list[Usuario]:
+        if not AutenticacionService.es_dueno(self.actor):
+            AutenticacionService.exigir_permiso(self.actor, PERMISO_CONSULTAR_CLIENTES)
+            return self.usuarios.listar_clientes(offset, limit)
         return self.usuarios.listar(offset, limit)
 
     def obtener(self, usuario_id: int) -> Usuario:
-        usuario = self.usuarios.obtener_por_id(usuario_id)
+        if AutenticacionService.es_dueno(self.actor):
+            usuario = self.usuarios.obtener_por_id(usuario_id)
+        else:
+            AutenticacionService.exigir_permiso(self.actor, PERMISO_CONSULTAR_CLIENTES)
+            usuario = self.usuarios.obtener_cliente_por_id(usuario_id)
         if usuario is None:
             raise ErrorApi(
                 404, "usuario_no_encontrado", "El usuario no existe."
@@ -44,6 +56,32 @@ class UsuarioService:
         return roles
 
     def crear(
+        self, *, nombre: str, apellido: str, celular: str, email: str,
+        contrasena: str, roles_ids: list[int] | None = None,
+    ) -> Usuario:
+        AutenticacionService.exigir_dueno(self.actor)
+        roles = self._roles_por_ids(roles_ids)
+        if any(rol.nombre == ROL_ADMIN for rol in roles):
+            raise ErrorApi(409, "dueno_unico", "No se puede crear otro dueño.")
+        return self._crear(
+            nombre=nombre, apellido=apellido, celular=celular, email=email,
+            contrasena=contrasena, roles_ids=roles_ids,
+        )
+
+    def crear_cliente(
+        self, *, nombre: str, apellido: str, celular: str,
+        email: str, contrasena: str,
+    ) -> Usuario:
+        AutenticacionService.exigir_permiso(self.actor, PERMISO_REGISTRAR_CLIENTES)
+        rol = self.roles.obtener_por_nombre(ROL_CLIENTE)
+        if rol is None:
+            raise ErrorApi(500, "configuracion_incompleta", "Falta el rol cliente.")
+        return self._crear(
+            nombre=nombre, apellido=apellido, celular=celular, email=email,
+            contrasena=contrasena, roles_ids=[rol.id],
+        )
+
+    def _crear(
         self,
         *,
         nombre: str,
@@ -87,6 +125,7 @@ class UsuarioService:
         contrasena: str | None = None,
         roles_ids: list[int] | None = None,
     ) -> Usuario:
+        AutenticacionService.exigir_dueno(self.actor)
         usuario = self.obtener(usuario_id)
 
         if email is not None:
@@ -104,6 +143,12 @@ class UsuarioService:
             if roles_ids is not None
             else None
         )
+
+        if roles is not None:
+            conserva_admin = any(rol.nombre == ROL_ADMIN for rol in roles)
+            es_dueno = AutenticacionService.es_dueno(usuario)
+            if conserva_admin != es_dueno:
+                raise ErrorApi(409, "dueno_unico", "No se puede transferir ni quitar el rol del dueño.")
 
         try:
             with transaccion(self.usuarios.sesion):
@@ -129,7 +174,10 @@ class UsuarioService:
         return usuario
 
     def eliminar(self, usuario_id: int) -> None:
+        AutenticacionService.exigir_dueno(self.actor)
         usuario = self.obtener(usuario_id)
+        if AutenticacionService.es_dueno(usuario):
+            raise ErrorApi(409, "dueno_protegido", "No se puede eliminar la cuenta del dueño.")
         try:
             with transaccion(self.usuarios.sesion):
                 self.usuarios.eliminar(usuario)
@@ -141,19 +189,25 @@ class UsuarioService:
             )
 
     def asignar_rol(self, usuario_id: int, rol_id: int) -> Usuario:
+        AutenticacionService.exigir_dueno(self.actor)
         usuario = self.obtener(usuario_id)
         rol = self.roles.obtener_por_id(rol_id)
         if rol is None:
             raise ErrorApi(404, "rol_no_encontrado", "El rol no existe.")
+        if rol.nombre == ROL_ADMIN and not AutenticacionService.es_dueno(usuario):
+            raise ErrorApi(409, "dueno_unico", "No se puede asignar un segundo dueño.")
         with transaccion(self.usuarios.sesion):
             self.usuarios.asignar_rol(usuario, rol)
         return usuario
 
     def quitar_rol(self, usuario_id: int, rol_id: int) -> Usuario:
+        AutenticacionService.exigir_dueno(self.actor)
         usuario = self.obtener(usuario_id)
         rol = self.roles.obtener_por_id(rol_id)
         if rol is None:
             raise ErrorApi(404, "rol_no_encontrado", "El rol no existe.")
+        if rol.nombre == ROL_ADMIN and AutenticacionService.es_dueno(usuario):
+            raise ErrorApi(409, "dueno_protegido", "No se puede quitar el rol del dueño.")
         with transaccion(self.usuarios.sesion):
             self.usuarios.quitar_rol(usuario, rol)
         return usuario

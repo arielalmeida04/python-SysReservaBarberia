@@ -9,9 +9,12 @@ from model.rol import (
     PERMISO_GESTIONAR_TURNOS,
     PERMISO_GESTIONAR_USUARIOS,
     PERMISO_TURNOS_PROPIOS,
+    PERMISO_CONSULTAR_CLIENTES,
+    PERMISO_REGISTRAR_CLIENTES,
     PERMISOS_BASE,
     ROL_ADMIN,
     ROL_CLIENTE,
+    ROL_RECEPCIONISTA,
     ROLES_BASE,
 )
 from model.usuario import Usuario
@@ -50,21 +53,23 @@ DESCRIPCIONES_PERMISOS = {
     PERMISO_GESTIONAR_USUARIOS: "Administrar usuarios y sus roles.",
     PERMISO_GESTIONAR_ROLES: "Administrar roles y sus permisos.",
     PERMISO_GESTIONAR_PERMISOS: "Administrar el catálogo de permisos.",
+    PERMISO_CONSULTAR_CLIENTES: "Consultar datos de clientes.",
+    PERMISO_REGISTRAR_CLIENTES: "Dar de alta clientes sin elegir roles.",
 }
 
 DESCRIPCIONES_ROLES = {
     ROL_CLIENTE: "Cliente de la barbería.",
     ROL_ADMIN: "Administrador de la barbería.",
+    ROL_RECEPCIONISTA: "Recepción: clientes y turnos presenciales.",
 }
 
 PERMISOS_POR_ROL = {
     ROL_CLIENTE: (PERMISO_TURNOS_PROPIOS,),
-    ROL_ADMIN: (
+    ROL_ADMIN: PERMISOS_BASE,
+    ROL_RECEPCIONISTA: (
         PERMISO_GESTIONAR_TURNOS,
-        PERMISO_GESTIONAR_FRANJAS,
-        PERMISO_GESTIONAR_USUARIOS,
-        PERMISO_GESTIONAR_ROLES,
-        PERMISO_GESTIONAR_PERMISOS,
+        PERMISO_CONSULTAR_CLIENTES,
+        PERMISO_REGISTRAR_CLIENTES,
     ),
 }
 
@@ -129,6 +134,13 @@ def sembrar_admin(
         )
 
     usuario = repo_usuarios.obtener_por_email(email)
+    administradores = repo_usuarios.listar_administradores()
+    if len(administradores) > 1 or any(
+        usuario is None or admin.id != usuario.id for admin in administradores
+    ):
+        raise ValueError(
+            "Ya existe un dueño distinto. El seed no crea ni transfiere un segundo administrador."
+        )
     hash_contrasena = hashear_contrasena(contrasena)
     if usuario is None:
         usuario = repo_usuarios.crear(

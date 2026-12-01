@@ -1,17 +1,19 @@
 from sqlalchemy.exc import IntegrityError
 
-from model.rol import ROLES_BASE, Permiso, Rol
+from model.rol import ROLES_BASE, ROL_ADMIN, PERMISOS_EXCLUSIVOS_DUENO, Permiso, Rol
 from model.usuario import Usuario
 from repositories.permisos import PermisoRepository
 from repositories.roles import RolRepository
 from repositories.transacciones import transaccion
+from services.autenticacion import AutenticacionService
 from utils.errores import ErrorApi
 
 
 class RolService:
     def __init__(
-        self, roles: RolRepository, permisos: PermisoRepository
+        self, roles: RolRepository, permisos: PermisoRepository, actor: Usuario
     ):
+        AutenticacionService.exigir_dueno(actor)
         self.roles = roles
         self.permisos = permisos
 
@@ -55,6 +57,8 @@ class RolService:
     ) -> Rol:
         self._validar_nombre_unico(nombre)
         permisos = self._permisos_por_ids(permisos_ids or [])
+        if any(p.nombre in PERMISOS_EXCLUSIVOS_DUENO for p in permisos):
+            raise ErrorApi(409, "permiso_exclusivo_dueno", "Esos permisos no se delegan a otros roles.")
         with transaccion(self.roles.sesion):
             rol = self.roles.crear(
                 nombre=nombre,
@@ -114,6 +118,8 @@ class RolService:
             raise ErrorApi(
                 404, "permiso_no_encontrado", "El permiso no existe."
             )
+        if rol.nombre != ROL_ADMIN and permiso.nombre in PERMISOS_EXCLUSIVOS_DUENO:
+            raise ErrorApi(409, "permiso_exclusivo_dueno", "Ese permiso es exclusivo del dueño.")
         with transaccion(self.roles.sesion):
             self.roles.asignar_permiso(rol, permiso)
         return rol

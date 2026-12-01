@@ -42,6 +42,15 @@ class TurnoService:
             ahora=ahora,
         )
 
+    def crear_turno_presencial(
+        self, actor: Usuario, *, usuario_id: int, fecha: date,
+        franja_horaria_id: int, detalle: str | None = None,
+    ) -> Turno:
+        return self.reservas.crear_turno_presencial(
+            actor, usuario_id=usuario_id, fecha=fecha,
+            franja_horaria_id=franja_horaria_id, detalle=detalle,
+        )
+
     def confirmar_turno(
         self,
         usuario: Usuario,

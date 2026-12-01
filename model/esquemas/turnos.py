@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from model.tipos import EstadoTurno
 
@@ -24,6 +24,12 @@ class TurnoCreadoSalida(BaseModel):
     estado: EstadoTurno
     vence_en: datetime
     correo_enviado: bool
+
+
+class TurnoPresencialEntrada(TurnoCrearEntrada):
+    model_config = ConfigDict(extra="forbid")
+
+    usuario_id: int = Field(gt=0)
 
 
 class ConfirmarEntrada(BaseModel):

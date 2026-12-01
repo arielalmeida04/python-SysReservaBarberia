@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 
-from model.rol import ROL_CLIENTE
+from model.rol import ROL_ADMIN, ROL_CLIENTE, PERMISOS_EXCLUSIVOS_DUENO
 from model.usuario import Usuario
 from repositories.roles import RolRepository
 from repositories.transacciones import transaccion
@@ -24,7 +24,26 @@ class AutenticacionService:
         self.roles = roles
         self.jwt = jwt
 
-    def tiene_permiso(self, usuario: Usuario, nombre: str) -> bool:
+    @staticmethod
+    def es_dueno(usuario: Usuario) -> bool:
+        return any(rol.nombre == ROL_ADMIN for rol in usuario.roles)
+
+    @staticmethod
+    def exigir_dueno(usuario: Usuario) -> None:
+        if not AutenticacionService.es_dueno(usuario):
+            raise ErrorApi(403, "solo_dueno", "Esta operación es exclusiva del dueño.")
+
+    @staticmethod
+    def exigir_permiso(usuario: Usuario, nombre: str) -> None:
+        if not AutenticacionService.tiene_permiso(usuario, nombre):
+            raise ErrorApi(403, "sin_permiso", "No tenés permiso para esta operación.")
+
+    @staticmethod
+    def tiene_permiso(usuario: Usuario, nombre: str) -> bool:
+        if AutenticacionService.es_dueno(usuario):
+            return True
+        if nombre in PERMISOS_EXCLUSIVOS_DUENO:
+            return False
         return any(
             permiso.nombre == nombre
             for rol in usuario.roles
