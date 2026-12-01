@@ -1,19 +1,23 @@
 from fastapi import APIRouter, Query
 
 from api.middlewares.protected import protected
+from model.esquemas.auth import RegistroEntrada
 from model.esquemas.usuarios import (
     UsuarioActualizarEntrada,
     UsuarioAdminSalida,
     UsuarioCrearEntrada,
 )
 from dependencies import UsuarioServiceDep
-from model.rol import PERMISO_GESTIONAR_USUARIOS
+from model.rol import (
+    PERMISO_GESTIONAR_USUARIOS, PERMISO_CONSULTAR_CLIENTES,
+    PERMISO_REGISTRAR_CLIENTES,
+)
 
 router = APIRouter(prefix="/usuarios", tags=["administración de usuarios"])
 
 
 @router.get("", response_model=list[UsuarioAdminSalida])
-@protected(permiso=PERMISO_GESTIONAR_USUARIOS)
+@protected(permiso=PERMISO_CONSULTAR_CLIENTES)
 def listar_usuarios(
     servicio: UsuarioServiceDep,
     offset: int = Query(0, ge=0),
@@ -23,9 +27,15 @@ def listar_usuarios(
 
 
 @router.get("/{usuario_id}", response_model=UsuarioAdminSalida)
-@protected(permiso=PERMISO_GESTIONAR_USUARIOS)
+@protected(permiso=PERMISO_CONSULTAR_CLIENTES)
 def obtener_usuario(usuario_id: int, servicio: UsuarioServiceDep):
     return servicio.obtener(usuario_id)
+
+
+@router.post("/clientes", response_model=UsuarioAdminSalida, status_code=201)
+@protected(permiso=PERMISO_REGISTRAR_CLIENTES)
+def crear_cliente(datos: RegistroEntrada, servicio: UsuarioServiceDep):
+    return servicio.crear_cliente(**datos.model_dump())
 
 
 @router.post("", response_model=UsuarioAdminSalida, status_code=201)

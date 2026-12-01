@@ -1,13 +1,16 @@
 from sqlalchemy.exc import IntegrityError
 
 from model.rol import PERMISOS_BASE, Permiso
+from model.usuario import Usuario
 from repositories.permisos import PermisoRepository
 from repositories.transacciones import transaccion
+from services.autenticacion import AutenticacionService
 from utils.errores import ErrorApi
 
 
 class PermisoService:
-    def __init__(self, permisos: PermisoRepository):
+    def __init__(self, permisos: PermisoRepository, actor: Usuario):
+        AutenticacionService.exigir_dueno(actor)
         self.permisos = permisos
 
     def listar(self, offset: int = 0, limit: int = 100) -> list[Permiso]:

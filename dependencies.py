@@ -28,6 +28,20 @@ from utils.errores import ErrorApi
 SessionDep = Annotated[Session, Depends(obtener_sesion)]
 
 
+def obtener_usuario_actual(request: Request) -> Usuario:
+    """Recupera la cuenta autenticada por la dependencia global de JWT."""
+    usuario = getattr(request.state, "usuario", None)
+    if usuario is None:
+        raise ErrorApi(
+            401, "no_autenticado", "Se requiere una sesión válida.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return usuario
+
+
+UsuarioActualDep = Annotated[Usuario, Depends(obtener_usuario_actual)]
+
+
 def obtener_repositorio_usuarios(sesion: SessionDep) -> UsuarioRepository:
     return UsuarioRepository(sesion)
 
@@ -86,21 +100,24 @@ def obtener_servicio_autenticacion(
 def obtener_servicio_usuarios(
     usuarios: UsuarioRepositoryDep,
     roles: RolRepositoryDep,
+    actor: UsuarioActualDep,
 ) -> UsuarioService:
-    return UsuarioService(usuarios, roles)
+    return UsuarioService(usuarios, roles, actor)
 
 
 def obtener_servicio_roles(
     roles: RolRepositoryDep,
     permisos: PermisoRepositoryDep,
+    actor: UsuarioActualDep,
 ) -> RolService:
-    return RolService(roles, permisos)
+    return RolService(roles, permisos, actor)
 
 
 def obtener_servicio_permisos(
     permisos: PermisoRepositoryDep,
+    actor: UsuarioActualDep,
 ) -> PermisoService:
-    return PermisoService(permisos)
+    return PermisoService(permisos, actor)
 
 
 def obtener_servicio_franjas(
@@ -176,19 +193,3 @@ DisponibilidadServiceDep = Annotated[
     DisponibilidadService, Depends(obtener_servicio_disponibilidad)
 ]
 TurnoServiceDep = Annotated[TurnoService, Depends(obtener_servicio_turnos)]
-
-
-def obtener_usuario_actual(request: Request) -> Usuario:
-    """Recupera el usuario que dejó el middleware de JWT en ``request.state``."""
-    usuario = getattr(request.state, "usuario", None)
-    if usuario is None:
-        raise ErrorApi(
-            401,
-            "no_autenticado",
-            "Se requiere una sesión válida.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return usuario
-
-
-UsuarioActualDep = Annotated[Usuario, Depends(obtener_usuario_actual)]

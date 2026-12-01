@@ -23,7 +23,7 @@ Es una **plantilla semanal**, no un turno concreto.
 
 La gestión está en `services/franjas.py` (`FranjaService`): `listar_todas` y
 `cambiar_habilitada`. Las rutas son `GET /admin/franjas` y
-`PATCH /admin/franjas/{id}`, con permiso `gestionar_franjas`.
+`PATCH /admin/franjas/{id}`, con permiso `gestionar_franjas`, exclusivo del dueño.
 
 ## `turno`
 
@@ -38,7 +38,7 @@ Es una reserva concreta: fecha local, franja, titular y estado.
 | `codigo_verificacion_hash` | HMAC-SHA256 del código con `PEPPER_CODIGO`. Nunca se expone. |
 | `intentos_codigo` | Intentos fallidos de confirmación; empieza en 0. |
 | `ultimo_envio_codigo_en` | Instante del último envío; limita reenvíos a uno por minuto. |
-| `vence_en` | Instante UTC hasta el que se puede confirmar. |
+| `vence_en` | Plazo UTC para pendientes; en presenciales confirmados conserva el inicio del turno por compatibilidad. |
 | `detalle` | Observación opcional del cliente. |
 
 ### Estados
@@ -59,6 +59,14 @@ Una solicitud de cancelación **no libera el cupo**; aceptarla sí. Si el turno
 empieza sin respuesta del dueño, la solicitud queda en el historial.
 
 ### Servicios
+
+El dueño y recepción también pueden cargar una reserva presencial mediante
+`POST /admin/turnos`, indicando el `usuario_id` del cliente. Nace confirmada,
+sin código ni correo; conserva las validaciones de fecha, franja, disponibilidad
+y cupo. `POST /usuarios/clientes` permite dar de alta al cliente si no tiene
+cuenta. El permiso `gestionar_turnos` permite al personal cancelar reservas
+y resolver solicitudes; la administración de cuentas y franjas sigue siendo
+exclusiva del dueño.
 
 `services/turnos.py` es solo una **fachada** con las mismas firmas públicas que
 usa la API. El comportamiento está repartido:

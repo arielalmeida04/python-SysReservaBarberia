@@ -42,15 +42,43 @@ La barbería abre **de martes a sábado**, con turnos de 30 minutos:
 
 | Tabla | Regla |
 | --- | --- |
-| `rol` | `id`, `nombre` único, `descripcion` opcional. Base: `cliente` y `admin` |
+| `rol` | `id`, `nombre` único, `descripcion` opcional. Base: `cliente`, `admin` y `recepcionista` |
 | `permiso` | `id`, `nombre` único, `descripcion` opcional. Catálogo por grupos funcionales |
 | `usuario_rol` | PK `(usuario_id, rol_id)`; un usuario puede tener varios roles |
 | `rol_permiso` | PK `(rol_id, permiso_id)`; un rol puede tener varios permisos |
 
-Los permisos sembrados son `turnos_propios`, `gestionar_turnos`,
-`gestionar_franjas`, `gestionar_usuarios`, `gestionar_roles` y
-`gestionar_permisos`. `cliente` recibe `turnos_propios`; `admin` recibe los cinco
-permisos de gestión. Un usuario sin permiso para una acción responde `403`.
+Los permisos incluyen `turnos_propios`, `gestionar_turnos`, `gestionar_franjas`,
+`gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos`,
+`consultar_clientes` y `registrar_clientes`. `cliente` recibe `turnos_propios`.
+`admin` representa al único dueño y tiene acceso a todas las funciones.
+`recepcionista` recibe `gestionar_turnos`, `consultar_clientes` y
+`registrar_clientes`. Un usuario sin autorización responde `403`.
+
+### Política de dueño y recepción
+
+- Solo el dueño administra cuentas existentes, roles, permisos y franjas.
+  Asignar permisos administrativos a otro rol no habilita esas operaciones.
+- Recepción puede consultar clientes, dar de alta clientes y gestionar turnos.
+  El alta presencial usa los mismos datos obligatorios que el registro público,
+  incluida contraseña y email; siempre crea un cliente, sin roles elegibles.
+- La API no crea un segundo dueño ni permite quitar su rol o eliminar su cuenta.
+  El dueño se provisiona con el seed manual, que rechaza un email distinto si
+  ya existe un administrador. Cambiar de dueño no forma parte del flujo público.
+- `GET /usuarios` y `GET /usuarios/{id}` permiten a recepción consultar clientes;
+  no exponen cuentas del dueño ni del personal. El dueño consulta todas las cuentas.
+- `POST /usuarios/clientes` permite el alta presencial con `registrar_clientes`.
+- `POST /admin/turnos` carga un turno para un cliente existente con
+  `gestionar_turnos`. Nace `confirmado`, no genera ni envía código, y valida
+  fecha, franja, disponibilidad y cupo con las mismas reglas de la reserva normal.
+- La confirmación directa autorizada no cambia el flujo de reserva por internet.
+- `GET /admin/disponibilidad` permite al personal consultar horarios libres.
+- Recepción y el alta presencial trabajan con cuentas con rol `cliente`, sin
+  funciones de personal. El dueño consulta todas las cuentas; las agendas
+  conservan la información de cada titular.
+- En un turno presencial, `vence_en` guarda el inicio por compatibilidad con
+  la columna obligatoria; no es un plazo de confirmación de ese turno.
+- El dueño único se protege en la API y el seed secuencial. No hay una nueva
+  restricción SQL: no ejecutar seeds concurrentes ni crear dueños por SQL.
 
 ### `franja_horaria`
 
@@ -170,8 +198,9 @@ claves van en variables de entorno. No incluir contraseñas, códigos ni sus
 hashes en respuestas o logs.
 
 - **Cliente:** puede registrarse, ver disponibilidad, reservar, confirmar, reenviar el código, ver sus turnos y solicitar la cancelación de un turno propio. Requiere `turnos_propios`.
-- **Admin:** se crea fuera del registro público, con la contraseña hasheada. Puede ver la agenda completa, resolver solicitudes, cancelar y habilitar o deshabilitar franjas. Requiere los permisos de gestión correspondientes.
-- **Roles intermedios:** se crean con permisos parciales, sin tocar código. Un rol con solo `gestionar_turnos` ve la agenda pero no puede cambiar franjas.
+- **Admin:** único dueño, provisionado fuera del registro público. Accede a todas las funciones aunque se quiten relaciones de permisos de su rol. Respeta las reglas de negocio y la titularidad de las rutas personales.
+- **Recepcionista:** consulta y registra clientes, carga turnos confirmados y resuelve cancelaciones. No administra cuentas existentes, roles, permisos ni franjas.
+- **Roles intermedios:** el dueño puede delegar permisos operativos. `gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos` y `gestionar_franjas` son exclusivos del dueño, aunque otro rol conserve asignaciones antiguas.
 - El registro público nunca acepta un rol elegido por el cliente. Los servicios validan la titularidad; no alcanza con ocultar botones en el frontend.
 
 ## 5. Contrato mínimo con el frontend
@@ -187,12 +216,16 @@ hashes en respuestas o logs.
 | `POST /turnos/{id}/reenviar-codigo` | Devuelve el resultado del envío y el mismo `vence_en` |
 | `POST /turnos/{id}/solicitar-cancelacion` | Pasa a `cancelacion_solicitada` |
 | `GET /admin/turnos?fecha=YYYY-MM-DD` | Devuelve la agenda de esa fecha |
+| `POST /admin/turnos` | Recibe `usuario_id`, `fecha`, `franja_horaria_id` y `detalle` opcional; devuelve `201` con `id` y `estado: confirmado`, sin código ni correo |
+| `GET /admin/disponibilidad?fecha=YYYY-MM-DD` | Disponibilidad para personal con `gestionar_turnos` |
 | `POST /admin/turnos/{id}/cancelar` | Cancela directamente o acepta la solicitud |
 | `POST /admin/turnos/{id}/rechazar-cancelacion` | Devuelve a `confirmado` |
 | `GET /admin/franjas` | Devuelve las 70 franjas de la plantilla semanal |
 | `PATCH /admin/franjas/{id}` | Recibe `habilitada`; afecta solo las nuevas reservas |
-| `GET/POST /usuarios` | Lista o crea usuarios; crea con roles opcionales |
-| `GET/PATCH/DELETE /usuarios/{id}` | Consulta, edita o elimina un usuario |
+| `GET /usuarios`, `GET /usuarios/{id}` | Recepción consulta clientes; dueño consulta todas las cuentas |
+| `POST /usuarios/clientes` | Alta de cliente con datos de registro; no acepta roles |
+| `POST /usuarios` | Solo dueño; crea cuentas con roles opcionales, salvo admin |
+| `PATCH/DELETE /usuarios/{id}` | Solo dueño; protege su cuenta y rol |
 | `POST/DELETE /usuarios/{id}/roles/{rol_id}` | Asigna o quita un rol |
 | `GET/POST /roles` | Lista o crea roles con permisos opcionales |
 | `GET/PATCH/DELETE /roles/{id}` | Consulta, edita o elimina un rol |
@@ -220,7 +253,7 @@ Cuando el desarrollador lo indique, la tarea siguiente es **migrar a PostgreSQL*
 - Cambiar la plantilla semanal no mueve turnos existentes. No se ofrecen turnos fuera de horario, los lunes, los domingos ni pasados los 30 días.
 - Un cliente no puede operar sobre turnos ajenos ni acceder a rutas de admin.
 
-Fuera de alcance: pagos, WhatsApp, feriados y cierres puntuales, múltiples barberos, carga manual de turnos, asistencia, refresh tokens, recuperación de contraseña y desarrollo del frontend.
+Fuera de alcance: pagos, WhatsApp, feriados y cierres puntuales, múltiples barberos, asistencia, refresh tokens, recuperación de contraseña y desarrollo del frontend.
 
 ## 7. Reglas de trabajo
 

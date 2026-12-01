@@ -55,11 +55,8 @@ def test_permiso_se_reevalua_sin_necesitar_token_nuevo(entorno_api):
     permiso_id = next(
         p["id"] for p in permisos if p["nombre"] == "gestionar_turnos"
     )
-    rol = cliente.post(
-        "/roles",
-        json={"nombre": "recepcionista", "permisos_ids": [permiso_id]},
-        headers=admin,
-    ).json()
+    roles = cliente.get("/roles", headers=admin).json()
+    rol = next(r for r in roles if r["nombre"] == "recepcionista")
     cliente.post(
         "/usuarios",
         json={

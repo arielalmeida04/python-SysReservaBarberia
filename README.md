@@ -83,12 +83,16 @@ middleware consulta los vigentes en la base en cada request.
 | `POST /turnos/{id}/reenviar-codigo` | `turnos_propios` | Reenvía; máximo 1 vez por minuto. |
 | `POST /turnos/{id}/solicitar-cancelacion` | `turnos_propios` | Pasa a `cancelacion_solicitada`. |
 | `GET /admin/turnos?fecha=YYYY-MM-DD` | `gestionar_turnos` | Agenda completa de la fecha. |
+| `POST /admin/turnos` | `gestionar_turnos` | Turno confirmado: `usuario_id`, `fecha`, `franja_horaria_id`, `detalle` opcional. Sin código ni correo. |
+| `GET /admin/disponibilidad?fecha=YYYY-MM-DD` | `gestionar_turnos` | Horarios disponibles para carga presencial. |
 | `POST /admin/turnos/{id}/cancelar` | `gestionar_turnos` | Cancela o acepta una solicitud. |
 | `POST /admin/turnos/{id}/rechazar-cancelacion` | `gestionar_turnos` | Vuelve a `confirmado`. |
 | `GET /admin/franjas` | `gestionar_franjas` | Lista las 70 franjas. |
 | `PATCH /admin/franjas/{id}` | `gestionar_franjas` | Recibe `habilitada`; afecta nuevas reservas. |
-| `GET/POST /usuarios` | `gestionar_usuarios` | Lista o crea usuarios con roles opcionales. |
-| `GET/PATCH/DELETE /usuarios/{id}` | `gestionar_usuarios` | Consulta, edita o elimina un usuario. |
+| `GET /usuarios`, `GET /usuarios/{id}` | `consultar_clientes` | Recepción consulta clientes; dueño consulta todas las cuentas. |
+| `POST /usuarios/clientes` | `registrar_clientes` | Datos de registro, sin elegir roles. |
+| `POST /usuarios` | `gestionar_usuarios` | Solo dueño; crea cuentas, salvo otro admin. |
+| `PATCH/DELETE /usuarios/{id}` | `gestionar_usuarios` | Solo dueño; protege su cuenta y rol. |
 | `POST/DELETE /usuarios/{id}/roles/{rol_id}` | `gestionar_usuarios` | Asigna o quita un rol. |
 | `GET/POST /roles` | `gestionar_roles` | Lista o crea roles con permisos opcionales. |
 | `GET/PATCH/DELETE /roles/{id}` | `gestionar_roles` | Consulta, edita o elimina un rol. |
@@ -139,11 +143,27 @@ El modelo usa RBAC con `usuario_rol` y `rol_permiso`; `usuario` no tiene campo
 - `gestionar_usuarios`
 - `gestionar_roles`
 - `gestionar_permisos`
+- `consultar_clientes`
+- `registrar_clientes`
 
-Roles base: `cliente` (`turnos_propios`) y `admin` (los cinco permisos de
-gestión). Se pueden crear roles intermedios, por ejemplo un `recepcionista` con
-solo `gestionar_turnos`. Los roles y permisos base no se pueden renombrar ni
-eliminar. Ver `docs/roles_y_permisos.md`.
+Roles base: `cliente` (`turnos_propios`), `admin` (único dueño, acceso a todas
+las funciones) y `recepcionista` (`gestionar_turnos`, `consultar_clientes`,
+`registrar_clientes`). Los roles y permisos base no se pueden renombrar ni eliminar.
+Administrar cuentas existentes, roles, permisos y franjas es exclusivo del dueño,
+incluso si otro rol conserva asignaciones antiguas. El dueño conserva acceso
+completo aunque se quiten relaciones de permisos a su rol.
+
+La API impide crear un segundo dueño, quitarle su rol o eliminar su cuenta.
+El seed rechaza otro email si ya existe un dueño: no transfiere la titularidad.
+La protección está en la aplicación y el seed secuencial, no en una nueva
+restricción SQL. No ejecutar inicializaciones concurrentes.
+
+Recepción puede consultar clientes sin funciones de personal, darlos de alta y
+cargarles turnos confirmados. El alta exige email y contraseña como el registro
+actual. Los turnos presenciales conservan fecha válida, horario libre y cupo de
+dos activos. `vence_en` guarda el inicio por compatibilidad, pero el confirmado
+no necesita código. La reserva por internet sigue siendo pendiente.
+Ver `docs/roles_y_permisos.md`.
 
 ## Reglas de negocio
 

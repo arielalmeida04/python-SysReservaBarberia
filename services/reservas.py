@@ -6,11 +6,13 @@ from model.franja_horaria import FranjaHoraria
 from model.tipos import EstadoTurno
 from model.turno import Turno
 from model.usuario import Usuario
+from model.rol import PERMISO_GESTIONAR_TURNOS
 from repositories.franjas import FranjaRepository
 from repositories.transacciones import transaccion
 from repositories.turnos import TurnoRepository
 from repositories.usuarios import UsuarioRepository
 from services.correo import CorreoService
+from services.autenticacion import AutenticacionService
 from utils import tiempo
 from utils.codigos import generar_codigo, hashear_codigo
 from utils.errores import ErrorApi
@@ -44,6 +46,29 @@ class ReservaService:
         )
 
     def crear_turno(
+        self, usuario: Usuario, *, fecha: date, franja_horaria_id: int,
+        detalle: str | None = None, ahora: datetime | None = None,
+    ) -> tuple[Turno, bool]:
+        return self._crear_turno(
+            usuario, fecha=fecha, franja_horaria_id=franja_horaria_id,
+            detalle=detalle, ahora=ahora,
+        )
+
+    def crear_turno_presencial(
+        self, actor: Usuario, *, usuario_id: int, fecha: date,
+        franja_horaria_id: int, detalle: str | None = None,
+    ) -> Turno:
+        AutenticacionService.exigir_permiso(actor, PERMISO_GESTIONAR_TURNOS)
+        cliente = self.usuarios.obtener_cliente_por_id(usuario_id)
+        if cliente is None:
+            raise ErrorApi(404, "cliente_no_encontrado", "El cliente no existe.")
+        turno, _ = self._crear_turno(
+            cliente, fecha=fecha, franja_horaria_id=franja_horaria_id,
+            detalle=detalle, confirmado=True,
+        )
+        return turno
+
+    def _crear_turno(
         self,
         usuario: Usuario,
         *,
@@ -51,6 +76,7 @@ class ReservaService:
         franja_horaria_id: int,
         detalle: str | None = None,
         ahora: datetime | None = None,
+        confirmado: bool = False,
     ) -> tuple[Turno, bool]:
         ahora = ahora or tiempo.ahora_utc()
         hoy, limite = tiempo.rango_fechas_permitidas(ahora)
@@ -124,16 +150,18 @@ class ReservaService:
                 # Libera el horario de un pendiente vencido antes de insertar.
                 self.turnos.marcar_vencidos_de_franja(fecha, franja.id, ahora)
 
-                codigo = generar_codigo()
-                vence_en = min(ahora + tiempo.DURACION_CODIGO, inicio)
+                codigo = None if confirmado else generar_codigo()
+                # En un confirmado el plazo no se usa; se conserva el inicio
+                # por compatibilidad con la columna obligatoria existente.
+                vence_en = inicio if confirmado else min(ahora + tiempo.DURACION_CODIGO, inicio)
                 turno = self.turnos.crear(
                     usuario_id=usuario.id,
                     franja_horaria_id=franja.id,
                     fecha=fecha,
-                    estado=EstadoTurno.pendiente,
-                    codigo_verificacion_hash=hashear_codigo(codigo),
+                    estado=EstadoTurno.confirmado if confirmado else EstadoTurno.pendiente,
+                    codigo_verificacion_hash=hashear_codigo(codigo) if codigo is not None else None,
                     vence_en=vence_en,
-                    ultimo_envio_codigo_en=ahora,
+                    ultimo_envio_codigo_en=None if confirmado else ahora,
                     detalle=detalle,
                 )
         except IntegrityError:
@@ -143,6 +171,8 @@ class ReservaService:
                 "El horario ya fue ocupado. Actualizá la disponibilidad.",
             )
 
+        if confirmado and turno is not None:
+            return turno, False
         if turno is None or codigo is None or vence_en is None:
             raise RuntimeError("No se pudo crear el turno.")
         correo_enviado = self.correo.enviar_codigo_seguro(

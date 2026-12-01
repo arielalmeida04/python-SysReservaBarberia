@@ -1,84 +1,90 @@
 # Roles y permisos
 
-El sistema usa **RBAC completo** con cinco tablas:
+Se mantienen las tablas usuario, rol, permiso, usuario_rol y rol_permiso.
+No se cambia el esquema de la base.
 
-| Tabla | Función |
+## Política
+
+| Capacidad | Cliente | Recepcionista | Dueño (admin) |
+| --- | --- | --- | --- |
+| Reservar por internet y consultar turnos propios | Sí | Si además tiene turnos_propios | Sí |
+| Ver agenda y resolver cancelaciones | No | Sí | Sí |
+| Consultar datos de clientes | No | Sí | Sí |
+| Dar de alta clientes | Registro propio | Sí, rol cliente fijo | Sí |
+| Cargar turnos presenciales confirmados | No | Sí | Sí |
+| Administrar cuentas existentes y asignar roles | No | No | Sí |
+| Administrar roles, permisos y franjas | No | No | Sí |
+| Crear otro dueño o quitar/eliminar al actual | No | No | No |
+
+El rol `admin` identifica al dueño único. Su acceso no depende de las relaciones
+rol_permiso; sigue sujeto a las reglas de reservas y a la titularidad de las
+rutas personales. El registro público nunca asigna admin.
+
+El dueño se provisiona con `python -m scripts.inicializar`. Si ya existe otro,
+el seed rechaza un email distinto. Repetir el mismo actualiza sus datos como
+antes. No se implementa transferencia de titularidad. La protección vive en la
+API y el seed secuencial; no es una restricción SQL de unicidad. No ejecutar
+seeds concurrentes. Una base con varios dueños requiere revisión manual.
+
+## Catálogo
+
+- `turnos_propios`: reserva, código, consulta y solicitud de cancelación propios.
+- `gestionar_turnos`: agenda, disponibilidad del personal, reserva presencial y cancelaciones.
+- `consultar_clientes`: listado y consulta de clientes sin funciones de personal.
+- `registrar_clientes`: alta con rol cliente fijo.
+- `gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos` y `gestionar_franjas`:
+  exclusivos del dueño; no se delegan a otros roles. Asignaciones antiguas a
+  otros roles no habilitan estas operaciones.
+
+El seed asigna turnos_propios al cliente, todos los permisos al dueño y los
+ tres permisos operativos a recepcionista. Crear el rol no asigna automáticamente
+usuarios existentes: el dueño elige a quién incorporarlo. Roles y permisos
+base no se pueden renombrar ni eliminar.
+
+## Validación
+
+La dependencia global JWT carga al usuario y sus roles actuales de la base.
+AutenticacionService.tiene_permiso aplica la política antes de ejecutar la ruta.
+El JWT no almacena permisos: una revocación rige en el siguiente request.
+Los servicios de cuentas, roles y permisos también exigen al dueño para administrar.
+El alta de clientes y la reserva presencial verifican su permiso en el servicio.
+
+## Rutas
+
+| Ruta | Acceso |
 | --- | --- |
-| `usuario` | Personas del sistema. No tiene campo `rol`. |
-| `rol` | `cliente`, `admin` y cualquier rol adicional que se cree. |
-| `permiso` | Capacidad funcional (`gestionar_turnos`, por ejemplo). |
-| `usuario_rol` | N:M entre usuarios y roles. |
-| `rol_permiso` | N:M entre roles y permisos. |
+| GET /usuarios, GET /usuarios/{id} | consultar_clientes; dueño ve todas las cuentas |
+| POST /usuarios/clientes | registrar_clientes; DTO de registro sin roles elegibles |
+| POST /usuarios, PATCH/DELETE /usuarios/{id} | Solo dueño |
+| POST/DELETE /usuarios/{id}/roles/{rol_id} | Solo dueño; protege el rol admin |
+| /roles, /permisos y sus subrutas | Solo dueño |
+| GET/POST /admin/turnos y cancelaciones | gestionar_turnos |
+| GET /admin/disponibilidad?fecha=YYYY-MM-DD | gestionar_turnos |
+| GET /admin/franjas, PATCH /admin/franjas/{id} | Solo dueño |
 
-`model/rol.py` define las constantes `ROL_CLIENTE`, `ROL_ADMIN`,
-`PERMISO_TURNOS_PROPIOS`, etc. `services/autenticacion.py` comprueba
-los permisos del usuario mediante `AutenticacionService.tiene_permiso(...)`.
+Recepción no consulta cuentas del dueño o del personal mediante /usuarios:
+los IDs excluidos responden 404. Se considera cliente a una cuenta con rol
+cliente, sin rol admin ni permisos diferentes de turnos_propios. Las agendas
+conservan los datos de los titulares de sus turnos. Ninguna respuesta incluye
+contraseñas ni hashes.
 
-## Catálogo sembrado
+## Atención presencial
 
-Permisos por **grupos funcionales**:
+1. Consultar cliente; si no existe, usar POST /usuarios/clientes con nombre,
+   apellido, celular, email y contraseña. No se admite elegir roles ni permisos.
+2. Consultar GET /admin/disponibilidad?fecha=YYYY-MM-DD.
+3. Enviar POST /admin/turnos con usuario_id, fecha, franja_horaria_id
+   y detalle opcional. Devuelve 201 con id y estado confirmado.
 
-- `turnos_propios`: reservar, confirmar, reenviar código, ver turnos propios y
-  solicitar cancelación.
-- `gestionar_turnos`: agenda, cancelación y resolución de solicitudes.
-- `gestionar_franjas`: habilitar o deshabilitar franjas.
-- `gestionar_usuarios`: CRUD de usuarios y asignación de roles.
-- `gestionar_roles`: CRUD de roles y asignación de permisos.
-- `gestionar_permisos`: CRUD del catálogo de permisos.
+No se genera ni envía código. Se reutilizan las reglas de fecha, franja
+habilitada, horario libre y máximo dos turnos activos futuros del cliente.
+La columna obligatoria vence_en guarda el inicio del turno: no representa
+una confirmación pendiente. El cliente puede solicitar cancelación y recepción
+o el dueño pueden cancelarlo. La reserva por internet mantiene el flujo con código.
 
-Roles base:
+Los límites de concurrencia de SQLite ya documentados siguen pendientes;
+esta política no garantiza el cupo en reservas simultáneas.
 
-- `cliente` → `turnos_propios`.
-- `admin` → los cinco permisos de gestión.
-
-El sembrado está en `repositories/seed.py` y se ejecuta con
-`python -m scripts.inicializar`. Es idempotente: no duplica filas.
-
-## Cómo se verifica
-
-El middleware global (`api/middlewares/auth.py`) lee el permiso que declara
-`@protected(permiso=...)` en cada endpoint y lo comprueba contra los roles
-vigentes del usuario en la base. El JWT **no contiene permisos**: si se quita
-un permiso a un rol, el cambio rige en el próximo request sin necesitar un token
-nuevo.
-
-## Endpoints de administración
-
-| Ruta | Permiso |
-| --- | --- |
-| `GET/POST /usuarios`, `GET/PATCH/DELETE /usuarios/{id}` | `gestionar_usuarios` |
-| `POST/DELETE /usuarios/{id}/roles/{rol_id}` | `gestionar_usuarios` |
-| `GET/POST /roles`, `GET/PATCH/DELETE /roles/{id}` | `gestionar_roles` |
-| `POST/DELETE /roles/{id}/permisos/{permiso_id}` | `gestionar_roles` |
-| `GET/POST /permisos`, `GET/PATCH/DELETE /permisos/{id}` | `gestionar_permisos` |
-| `GET /admin/turnos`, cancelar y rechazar | `gestionar_turnos` |
-| `GET /admin/franjas`, `PATCH /admin/franjas/{id}` | `gestionar_franjas` |
-
-## Reglas
-
-- El registro público (`POST /auth/registro`) siempre asigna el rol `cliente`;
-  no acepta roles ni permisos elegidos por el cliente.
-- Los roles y permisos base no se pueden renombrar ni eliminar.
-- No se puede eliminar un rol con usuarios asignados ni un permiso asignado a
-  roles: primero hay que quitar las relaciones.
-- Un usuario puede tener varios roles; sus permisos son la unión de los
-  permisos de todos sus roles.
-- La titularidad de los turnos se valida en `services/reservas.py`,
-  `services/verificacion_turnos.py` y `services/cancelacion_turnos.py`;
-  `services/consulta_turnos.py` filtra los turnos propios. Un turno ajeno
-  responde `404` en las rutas del cliente.
-
-## Ejemplo: rol parcial
-
-```bash
-# Crear un rol con un solo permiso
-curl -X POST http://127.0.0.1:8000/roles \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"nombre":"recepcionista","permisos_ids":[2]}'
-
-# Asignarlo a un usuario
-curl -X POST http://127.0.0.1:8000/usuarios/3/roles/3 \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-```
-
-Ese usuario podrá ver la agenda, pero no gestionar franjas: responderá `403`.
+La titularidad se valida en `services/reservas.py`, `services/verificacion_turnos.py`
+y `services/cancelacion_turnos.py`; `services/consulta_turnos.py` filtra turnos
+propios. Las rutas personales responden `404` ante turnos ajenos.

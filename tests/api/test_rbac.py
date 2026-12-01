@@ -38,6 +38,8 @@ def test_catalogo_base_y_crud_de_permisos(entorno_api):
         "gestionar_usuarios",
         "gestionar_roles",
         "gestionar_permisos",
+        "consultar_clientes",
+        "registrar_clientes",
     }
 
     creado = entorno_api.cliente.post(
@@ -85,14 +87,15 @@ def test_roles_base_y_asignacion_de_permisos(entorno_api):
     admin = cabecera(token_admin(cliente))
 
     roles = cliente.get("/roles", headers=admin).json()
-    assert {rol["nombre"] for rol in roles} == {"cliente", "admin"}
+    assert {rol["nombre"] for rol in roles} == {"cliente", "admin", "recepcionista"}
     turnos = _permiso_id(entorno_api, admin, "gestionar_turnos")
     franjas = _permiso_id(entorno_api, admin, "gestionar_franjas")
+    consultar = _permiso_id(entorno_api, admin, "consultar_clientes")
 
     creado = cliente.post(
         "/roles",
         json={
-            "nombre": "recepcionista",
+            "nombre": "auxiliar_agenda",
             "descripcion": "Agenda sin franjas",
             "permisos_ids": [turnos],
         },
@@ -105,22 +108,28 @@ def test_roles_base_y_asignacion_de_permisos(entorno_api):
     ]
 
     duplicado = cliente.post(
-        "/roles", json={"nombre": "recepcionista"}, headers=admin
+        "/roles", json={"nombre": "auxiliar_agenda"}, headers=admin
     )
     assert duplicado.status_code == 409
     assert duplicado.json()["detail"]["codigo"] == "rol_duplicado"
 
-    asignado = cliente.post(
+    exclusivo = cliente.post(
         f"/roles/{rol_id}/permisos/{franjas}", headers=admin
+    )
+    assert exclusivo.status_code == 409
+    assert exclusivo.json()["detail"]["codigo"] == "permiso_exclusivo_dueno"
+
+    asignado = cliente.post(
+        f"/roles/{rol_id}/permisos/{consultar}", headers=admin
     )
     assert asignado.status_code == 200
     assert {p["nombre"] for p in asignado.json()["permisos"]} == {
         "gestionar_turnos",
-        "gestionar_franjas",
+        "consultar_clientes",
     }
 
     quitado = cliente.delete(
-        f"/roles/{rol_id}/permisos/{franjas}", headers=admin
+        f"/roles/{rol_id}/permisos/{consultar}", headers=admin
     )
     assert quitado.status_code == 200
     assert [p["nombre"] for p in quitado.json()["permisos"]] == [
@@ -144,6 +153,7 @@ def test_usuarios_crud_y_asignacion_de_roles(entorno_api):
     admin = cabecera(token_admin(cliente))
     rol_cliente = _rol_id(entorno_api, admin, "cliente")
     rol_admin = _rol_id(entorno_api, admin, "admin")
+    rol_recepcion = _rol_id(entorno_api, admin, "recepcionista")
 
     registrar(cliente, "listado@ejemplo.com")
     usuarios = cliente.get("/usuarios", headers=admin)
@@ -183,17 +193,26 @@ def test_usuarios_crud_y_asignacion_de_roles(entorno_api):
     con_admin = cliente.post(
         f"/usuarios/{usuario_id}/roles/{rol_admin}", headers=admin
     )
-    assert con_admin.status_code == 200
-    assert {r["nombre"] for r in con_admin.json()["roles"]} == {
+    assert con_admin.status_code == 409
+    assert con_admin.json()["detail"]["codigo"] == "dueno_unico"
+    assert [r["nombre"] for r in cliente.get(
+        f"/usuarios/{usuario_id}", headers=admin
+    ).json()["roles"]] == ["cliente"]
+
+    con_recepcion = cliente.post(
+        f"/usuarios/{usuario_id}/roles/{rol_recepcion}", headers=admin
+    )
+    assert con_recepcion.status_code == 200
+    assert {r["nombre"] for r in con_recepcion.json()["roles"]} == {
         "cliente",
-        "admin",
+        "recepcionista",
     }
 
-    sin_admin = cliente.delete(
-        f"/usuarios/{usuario_id}/roles/{rol_admin}", headers=admin
+    sin_recepcion = cliente.delete(
+        f"/usuarios/{usuario_id}/roles/{rol_recepcion}", headers=admin
     )
-    assert sin_admin.status_code == 200
-    assert [r["nombre"] for r in sin_admin.json()["roles"]] == ["cliente"]
+    assert sin_recepcion.status_code == 200
+    assert [r["nombre"] for r in sin_recepcion.json()["roles"]] == ["cliente"]
 
     eliminado = cliente.delete(f"/usuarios/{usuario_id}", headers=admin)
     assert eliminado.status_code == 204

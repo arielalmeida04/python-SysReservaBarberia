@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from model.rol import Rol
+from model.rol import Permiso, Rol, ROL_CLIENTE, ROL_ADMIN, PERMISO_TURNOS_PROPIOS
 from model.usuario import Usuario
 
 
@@ -32,6 +32,28 @@ class UsuarioRepository:
             .limit(limit)
         )
         return list(self.sesion.scalars(consulta))
+
+    def _consulta_clientes(self):
+        """Clientes sin funciones de personal; no incluye cuentas administrativas."""
+        return select(Usuario).where(
+            Usuario.roles.any(Rol.nombre == ROL_CLIENTE),
+            ~Usuario.roles.any(Rol.nombre == ROL_ADMIN),
+            ~Usuario.roles.any(
+                Rol.permisos.any(Permiso.nombre != PERMISO_TURNOS_PROPIOS)
+            ),
+        )
+
+    def listar_clientes(self, offset: int = 0, limit: int = 100) -> list[Usuario]:
+        consulta = self._consulta_clientes().order_by(Usuario.id).offset(offset).limit(limit)
+        return list(self.sesion.scalars(consulta))
+
+    def obtener_cliente_por_id(self, usuario_id: int) -> Usuario | None:
+        return self.sesion.scalar(self._consulta_clientes().where(Usuario.id == usuario_id))
+
+    def listar_administradores(self) -> list[Usuario]:
+        return list(self.sesion.scalars(
+            select(Usuario).where(Usuario.roles.any(Rol.nombre == ROL_ADMIN))
+        ))
 
     def crear(
         self,
