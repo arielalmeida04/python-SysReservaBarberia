@@ -2,7 +2,8 @@
 
 El proyecto incluye tests automatizados con **pytest** y
 `fastapi.testclient.TestClient`. Cubren los controllers, los servicios y los
-middlewares. La base SQLite es temporal por test y el correo se intercepta.
+middlewares. La base es un esquema temporal de PostgreSQL por sesión de tests y
+el correo se intercepta.
 
 ## Instalación
 
@@ -28,16 +29,20 @@ Para correr solo una capa o un archivo:
 
 `tests/conftest.py` hace tres cosas antes de importar la aplicación:
 
-1. Define `URL_BASE_DATOS`, `SECRETO_JWT`, `PEPPER_CODIGO`, `SMTP_HOST` y las
-   credenciales del administrador en el entorno, porque
-   `utils/configuracion.py` se instancia al importar.
-2. Crea una base SQLite **por test** en `tmp_path`, aplica el esquema con
-   `Base.metadata.create_all` y siembra roles, permisos, 70 franjas y el
-   administrador con `repositories.seed.sembrar_todo`.
-3. Sobrescribe la dependencia `obtener_sesion` de `dependencies.py` para que la
-   app use esa base, y reemplaza `CorreoService.enviar_codigo` por una función
-   que guarda los códigos en una lista. Así `correo_enviado` es `true` y el
-   test puede confirmar con el código realmente generado.
+1. Define `SECRETO_JWT`, `PEPPER_CODIGO`, `SMTP_HOST` y las credenciales del
+   administrador en el entorno, porque `utils/configuracion.py` se instancia al
+   importar. `URL_BASE_DATOS` se toma de `.env` y debe apuntar a PostgreSQL.
+2. Crea un esquema temporal `pytest_<aleatorio>` dentro de
+   `sysbarberia25dejunio`, aplica `alembic upgrade head` sobre ese esquema y
+   siembra roles, permisos, 70 franjas y el administrador con
+   `repositories.seed.sembrar_todo`. Al terminar la sesión, dropea el esquema.
+3. Antes de cada test hace `TRUNCATE ... RESTART IDENTITY CASCADE`, vuelve a
+   sembrar, sobrescribe la dependencia `obtener_sesion` de `dependencies.py` y
+   reemplaza `CorreoService.enviar_codigo` por una función que guarda los
+   códigos en una lista. Así `correo_enviado` es `true` y el test puede
+   confirmar con el código realmente generado.
+
+El esquema `public` de la aplicación no se toca durante las pruebas.
 
 La fixture `entorno_api` expone:
 
@@ -62,6 +67,7 @@ Los helpers de `tests/comunes.py` agrupan las operaciones repetidas:
 | `tests/api/test_rbac.py` | CRUD de usuarios, roles y permisos; entidades base protegidas. |
 | `tests/middlewares/test_auth.py` | Sin token, token inválido, usuario inexistente, roles intermedios y `403` por falta de permiso. |
 | `tests/services/test_servicios.py` | Fachada `TurnoService`, helpers de códigos, estado visible y validación de fechas. |
+| `tests/api/test_concurrencia.py` | Dos clientes al mismo horario y un cliente con un turno activo reservando dos en paralelo (bloqueo real de filas en PostgreSQL). |
 
 Las pruebas de servicios son unitarias: usan `Mock`/`SimpleNamespace` para
 verificar la delegación y las reglas sin levantar la app.
@@ -89,14 +95,24 @@ argumento.
 ```bash
 .venv/bin/python -m compileall -q api model repositories services utils main.py dependencies.py scripts
 .venv/bin/alembic check
-.venv/bin/alembic downgrade base && .venv/bin/alembic upgrade head
 .venv/bin/python -m scripts.inicializar
 .venv/bin/python -c "from main import app; print(len(app.openapi()['paths']))"
 ```
 
+No ejecutes `alembic downgrade base` sobre el esquema `public` con datos reales:
+borra las tablas. Para validar el ciclo completo de migraciones, usá un esquema
+temporal descartable.
+
 ## Concurrencia
 
-Las pruebas reales de concurrencia (dos clientes reservando el mismo horario,
-un cliente reservando dos turnos en paralelo) se hacen **después de migrar a
-PostgreSQL**, donde existen el bloqueo de fila y `timestamptz`. En SQLite solo
-se valida la lógica y el índice único parcial.
+`tests/api/test_concurrencia.py` lanza peticiones simultáneas con
+`ThreadPoolExecutor` y una `Barrier`, y valida sobre PostgreSQL:
+
+- dos clientes que reservan el mismo horario: uno obtiene `201` y el otro `409`
+  (`horario_ocupado`);
+- un cliente que ya tiene un turno activo y reserva dos horarios en paralelo:
+  solo uno pasa y el otro recibe `409` (`limite_turnos`).
+
+El bloqueo de la fila del usuario (`SELECT ... FOR UPDATE`) serializa las altas
+del mismo cliente y el índice único parcial protege el horario. Ambas pruebas
+usan commits reales, no rollback por test.

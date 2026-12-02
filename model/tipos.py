@@ -31,11 +31,7 @@ class DiaSemana(IntEnum):
 
 
 class FechaHoraUTC(TypeDecorator):
-    """Guarda instantes en UTC y los devuelve siempre con zona horaria.
-
-    En SQLite el valor queda como texto UTC sin zona (SQLite no la conserva);
-    en PostgreSQL se mapea a ``timestamptz``.
-    """
+    """Guarda instantes como ``timestamptz`` y los devuelve siempre en UTC."""
 
     impl = DateTime(timezone=True)
     cache_ok = True

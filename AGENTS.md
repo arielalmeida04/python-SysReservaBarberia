@@ -8,18 +8,17 @@ El sistema cubre registro, login, consulta de disponibilidad, reserva, confirmac
 
 ### Base de datos
 
-- **Por ahora se usa SQLite**, en un archivo local, para desarrollar y probar.
-- **El paso a PostgreSQL es una tarea posterior.** No te conectes a PostgreSQL ni lo configures hasta que el desarrollador lo indique.
-- Escribí el código para que el cambio sea simple: la URL de la base va en una variable de entorno, todo el acceso a datos pasa por `repositories/` y no se usan funciones exclusivas de SQLite. Cambiar de base debería ser cambiar la URL y correr las migraciones.
-- La librería de acceso a datos y migraciones se propone en el plan y se agrega solo con el OK del desarrollador.
-- Diferencias que hay que tener en cuenta mientras se usa SQLite:
-  - SQLite no guarda la zona horaria: los instantes se guardan en UTC y se convierten en la aplicación. En PostgreSQL pasan a `timestamptz`.
-  - SQLite no bloquea filas: el bloqueo de la fila del cliente y la prueba de concurrencia real se validan después de migrar a PostgreSQL.
-  - El índice único parcial sí funciona en SQLite, así que se define desde el principio.
+- **PostgreSQL es el único motor de base de datos.** No se usa SQLite en ningún entorno: ni desarrollo, ni pruebas, ni producción.
+- La base local se llama `sysbarberia25dejunio`. La URL va en `URL_BASE_DATOS` con el driver `psycopg` (`postgresql+psycopg://...`) y es obligatoria: la aplicación no arranca sin ella.
+- Todo el acceso a datos pasa por `repositories/`; no se usan funciones exclusivas de un motor.
+- Los instantes se guardan como `timestamptz` y la sesión de base trabaja en UTC. La aplicación interpreta las fechas y horas de agenda en `America/Argentina/Cordoba`.
+- PostgreSQL bloquea filas: el bloqueo de la fila del cliente (`SELECT ... FOR UPDATE`) serializa las altas del mismo cliente y la prueba de concurrencia es real.
+- La defensa final contra duplicados es el índice único parcial sobre `(fecha, franja_horaria_id)` para los estados activos.
+- La librería de acceso a datos y migraciones es SQLAlchemy + Alembic; los cambios de esquema se hacen con migraciones.
 
 ## 2. Horarios y modelo de datos
 
-La barbería está en Entre Ríos. Usá `America/Argentina/Cordoba` para interpretar fechas y horarios de agenda. Guardá instantes como `vence_en` con zona horaria (en UTC mientras se use SQLite; `timestamptz` en PostgreSQL) y comparalos como instantes absolutos, no como cadenas ni horas sin zona.
+La barbería está en Entre Ríos. Usá `America/Argentina/Cordoba` para interpretar fechas y horarios de agenda. Guardá instantes como `vence_en` con zona horaria (`timestamptz`) y comparalos como instantes absolutos, no como cadenas ni horas sin zona.
 
 La barbería abre **de martes a sábado**, con turnos de 30 minutos:
 
@@ -123,7 +122,7 @@ Una solicitud de cancelación **no libera el cupo**. Si el turno empieza sin que
 
 1. **Disponibilidad.** Aceptá fechas desde hoy hasta 30 días corridos después, inclusive, según la fecha local de la barbería. Para ese día, ofrecé únicamente franjas habilitadas cuyo inicio todavía no haya llegado. Excluí los confirmados, las cancelaciones solicitadas y los pendientes vigentes. La lista es orientativa: volvé a validar al crear el turno.
 2. **Reserva.** El frontend manda `fecha` y `franja_horaria_id`; sacá el `usuario_id` de la sesión. Validá la fecha, el día de la semana, la franja habilitada y que el horario sea futuro. Permití **hasta 2 turnos activos futuros por cliente**: cuentan los confirmados, las cancelaciones solicitadas y los pendientes vigentes. No cuentes turnos ya iniciados, cancelados ni pendientes vencidos.
-3. **Concurrencia.** En una misma transacción, serializá las altas del mismo cliente bloqueando su fila antes de contar el cupo. Coordiná la lectura de la franja con la operación que la deshabilita para no aceptar altas después de que quede cerrada. Marcá como `vencido` el pendiente expirado de ese horario, si lo hay, e insertá la nueva reserva. La defensa final contra duplicados es un **índice único parcial** (funciona en SQLite y en PostgreSQL) sobre `(fecha, franja_horaria_id)` para `pendiente`, `confirmado` y `cancelacion_solicitada`. No uses la hora actual en el índice. Devolvé `409` si el horario se ocupó o si se alcanzó el cupo, con errores distintos para que el frontend sepa qué mostrar.
+3. **Concurrencia.** En una misma transacción, serializá las altas del mismo cliente bloqueando su fila antes de contar el cupo. Coordiná la lectura de la franja con la operación que la deshabilita para no aceptar altas después de que quede cerrada. Marcá como `vencido` el pendiente expirado de ese horario, si lo hay, e insertá la nueva reserva. La defensa final contra duplicados es un **índice único parcial de PostgreSQL** sobre `(fecha, franja_horaria_id)` para `pendiente`, `confirmado` y `cancelacion_solicitada`. No uses la hora actual en el índice. Devolvé `409` si el horario se ocupó o si se alcanzó el cupo, con errores distintos para que el frontend sepa qué mostrar.
 4. **Código y plazo.** Creá la reserva como `pendiente`, con un código aleatorio de un solo uso. El plazo es **10 minutos o hasta el inicio del turno, lo que ocurra primero**. Protegé la huella del código corto con un secreto del entorno. Enviá el correo después de confirmar la transacción. Si falla el envío, devolvé igual la reserva creada con `correo_enviado: false`; el cliente no tiene que volver a reservar.
 5. **Confirmación y reenvío.** Solo el titular puede confirmar o reenviar mientras el turno esté pendiente y vigente. Validá código, plazo y estado de forma atómica. Al quinto intento fallido, marcá el turno como `vencido` y liberá el cupo. Al confirmar, invalidá el código. Permití un reenvío como máximo por minuto y por turno. Generá un código nuevo, invalidá el anterior y respetá el plazo y el contador de intentos existentes. No mantengas la transacción abierta durante el envío del correo.
 6. **Cancelación.** El cliente solicita la cancelación de un confirmado propio. El dueño puede aceptar o rechazar la solicitud y también cancelar directamente un turno futuro activo. Validá titularidad, rol, estado y hora de inicio en backend. Hacé el cambio de estado de manera atómica.
@@ -238,14 +237,14 @@ Usá fechas `YYYY-MM-DD`, horas de agenda `HH:MM` y fecha-hora ISO 8601 con zona
 
 ## 6. Orden de trabajo y pruebas
 
-Primero presentar el plan y esperar el OK. Definir modelos, migraciones y capas. Después implementar autenticación, disponibilidad y la reserva; por último, confirmar, reenviar y cancelar. Todo esto se desarrolla y prueba con SQLite.
+Primero presentar el plan y esperar el OK. Definir modelos, migraciones y capas. Después implementar autenticación, disponibilidad y la reserva; por último, confirmar, reenviar y cancelar. Todo esto se desarrolla y prueba con PostgreSQL.
 
-El proyecto incluye tests automatizados en `tests/`, organizados por capa (`api/`, `services/`, `middlewares/`) con pytest y `TestClient`. Cada test usa una base SQLite temporal y aísla el correo. Las guías de `docs/` describen JWT, cómo probar, roles y permisos, y las entidades `turno` y `franja_horaria`. Cualquier cambio de estructura se refleja primero en este archivo y después en `README.md`.
+El proyecto incluye tests automatizados en `tests/`, organizados por capa (`api/`, `services/`, `middlewares/`) con pytest y `TestClient`. Cada sesión de tests crea un esquema temporal `pytest_<aleatorio>` dentro de `sysbarberia25dejunio`, aplica las migraciones, limpia y siembra antes de cada test y aísla el correo. Las guías de `docs/` describen JWT, cómo probar, roles y permisos, y las entidades `turno` y `franja_horaria`. Cualquier cambio de estructura se refleja primero en este archivo y después en `README.md`.
 
-Cuando el desarrollador lo indique, la tarea siguiente es **migrar a PostgreSQL**: cambiar la URL, correr las migraciones, verificar el bloqueo de filas y `timestamptz`, y repetir todas las pruebas, incluidas las de concurrencia.
+La migración a PostgreSQL ya está hecha: la URL, `timestamptz`, el bloqueo de filas y las pruebas de concurrencia reales están implementados y verificados con la suite completa.
 
-- Dos clientes reservan a la vez el mismo horario: uno obtiene `201`, el otro `409` (prueba real de concurrencia, en PostgreSQL). La misma franja en fechas diferentes se puede reservar.
-- Un cliente con un turno activo intenta reservar dos horarios en paralelo: solo uno pasa (en PostgreSQL). Los turnos pasados y pendientes vencidos no cuentan para el cupo.
+- Dos clientes reservan a la vez el mismo horario: uno obtiene `201`, el otro `409` (prueba real de concurrencia). La misma franja en fechas diferentes se puede reservar.
+- Un cliente con un turno activo intenta reservar dos horarios en paralelo: solo uno pasa. Los turnos pasados y pendientes vencidos no cuentan para el cupo.
 - Un pendiente vencido libera el horario sin esperar una tarea programada; el código viejo no confirma nada.
 - Si el turno empieza antes de que pasen 10 minutos, el código vence al inicio. Al quinto intento fallido se libera el horario.
 - El reenvío invalida el código anterior sin alterar el plazo ni el contador. Si falla el correo, no se crea otro turno.

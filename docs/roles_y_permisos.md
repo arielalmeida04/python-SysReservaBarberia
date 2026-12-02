@@ -82,8 +82,8 @@ La columna obligatoria vence_en guarda el inicio del turno: no representa
 una confirmación pendiente. El cliente puede solicitar cancelación y recepción
 o el dueño pueden cancelarlo. La reserva por internet mantiene el flujo con código.
 
-Los límites de concurrencia de SQLite ya documentados siguen pendientes;
-esta política no garantiza el cupo en reservas simultáneas.
+El cupo se garantiza en PostgreSQL con el bloqueo de la fila del cliente y el
+índice único parcial; ver `docs/turnos_y_franjas.md`.
 
 La titularidad se valida en `services/reservas.py`, `services/verificacion_turnos.py`
 y `services/cancelacion_turnos.py`; `services/consulta_turnos.py` filtra turnos

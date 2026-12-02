@@ -37,7 +37,6 @@ class Turno(Base):
             "fecha",
             "franja_horaria_id",
             unique=True,
-            sqlite_where=text(CONDICION_ACTIVOS),
             postgresql_where=text(CONDICION_ACTIVOS),
         ),
     )

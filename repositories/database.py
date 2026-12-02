@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -8,24 +8,20 @@ from utils.configuracion import configuracion
 
 
 def crear_engine(url: str, **opciones) -> Engine:
-    """Crea un engine portable. En SQLite habilita claves foráneas y timeout."""
-    opciones_engine = dict(opciones)
-    if url.startswith("sqlite"):
-        opciones_engine.setdefault(
-            "connect_args", {"check_same_thread": False, "timeout": 30}
-        )
+    """Crea el engine de PostgreSQL con zona horaria UTC y pool preventivo."""
+    opciones_engine = {
+        "pool_pre_ping": True,
+        "pool_size": 5,
+        "max_overflow": 10,
+        "pool_recycle": 1800,
+    }
+    opciones_engine.update(opciones)
 
-    motor = create_engine(url, pool_pre_ping=True, **opciones_engine)
+    opciones_conexion = {"options": "-c timezone=UTC"}
+    opciones_conexion.update(opciones_engine.get("connect_args", {}))
+    opciones_engine["connect_args"] = opciones_conexion
 
-    if url.startswith("sqlite"):
-
-        @event.listens_for(motor, "connect")
-        def _habilitar_claves_foraneas(conexion, _registro):
-            cursor = conexion.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
-
-    return motor
+    return create_engine(url, **opciones_engine)
 
 
 engine = crear_engine(configuracion.url_base_datos)

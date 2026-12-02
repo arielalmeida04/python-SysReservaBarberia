@@ -106,7 +106,6 @@ def upgrade() -> None:
         "turno",
         ["fecha", "franja_horaria_id"],
         unique=True,
-        sqlite_where=sa.text(CONDICION_ACTIVOS),
         postgresql_where=sa.text(CONDICION_ACTIVOS),
     )
 

@@ -4,8 +4,8 @@ Backend en **Python + FastAPI + Uvicorn** para registro, login, disponibilidad,
 reserva, confirmación por correo y cancelación de turnos. El dueño administra
 la agenda y las franjas horarias.
 
-Por ahora se usa **SQLite** en un archivo local. El código está preparado para
-migrar a PostgreSQL cambiando `URL_BASE_DATOS` y corriendo las migraciones.
+Usa **PostgreSQL** como único motor de base de datos, con SQLAlchemy + Alembic.
+La URL se configura en `URL_BASE_DATOS` y es obligatoria.
 
 ## Requisitos
 
@@ -44,7 +44,7 @@ idempotente:
 
 | Variable | Descripción |
 | --- | --- |
-| `URL_BASE_DATOS` | URL de SQLAlchemy. Por defecto `sqlite:///./barberia.db`. |
+| `URL_BASE_DATOS` | URL de PostgreSQL, por ejemplo `postgresql+psycopg://usuario:contraseña@localhost:5432/sysbarberia25dejunio`. Obligatoria. |
 | `SECRETO_JWT` | Secreto para firmar los tokens (mínimo 32 bytes recomendado). |
 | `ALGORITMO_JWT` | `HS256` por defecto. |
 | `MINUTOS_TOKEN_ACCESO` | Duración del token; por defecto 30 minutos. |
@@ -189,8 +189,7 @@ Ver `docs/roles_y_permisos.md`.
   muestra como `vencido` sin esperar una tarea programada.
 - Cambiar la plantilla semanal no mueve turnos existentes.
 - El índice único parcial sobre `(fecha, franja_horaria_id)` para estados
-  activos es la defensa final contra duplicados (funciona en SQLite y en
-  PostgreSQL).
+  activos es la defensa final contra duplicados en PostgreSQL.
 
 ## Estructura
 
@@ -233,7 +232,7 @@ utils/
   configuracion.py  errores.py  tiempo.py  contrasenas.py  codigos.py  emails.py
 scripts/inicializar.py  sembrado manual
 tests/
-  conftest.py           base SQLite temporal, seed y correo aislado
+  conftest.py           esquema PostgreSQL temporal, migraciones, seed y correo
   api/                  controllers (auth, turnos, admin, RBAC)
   services/             lógica de turnos y códigos
   middlewares/          JWT y permisos
@@ -258,11 +257,12 @@ pytest -q
 ```
 
 Los tests automatizados viven en `tests/` y cubren los controllers, los
-servicios y los middlewares. Cada prueba usa una base SQLite temporal creada
-desde cero, con sembrado de roles, permisos, franjas y administrador; el correo
-se intercepta para no depender de SMTP. Las pautas están en `docs/pruebas.md`.
-Las pruebas de **concurrencia real** (dos clientes a la vez, bloqueo de fila)
-quedan pendientes para cuando se migre a PostgreSQL, como indica `AGENTS.md`.
+servicios y los middlewares. Cada sesión de pruebas crea un esquema temporal
+`pytest_<aleatorio>` dentro de `sysbarberia25dejunio`, aplica las migraciones y
+siembra roles, permisos, franjas y administrador; cada test limpia las tablas y
+el correo se intercepta para no depender de SMTP. Las pautas están en
+`docs/pruebas.md`. Las pruebas de **concurrencia real** (dos clientes a la vez,
+bloqueo de fila) corren sobre PostgreSQL.
 
 ## Pendiente / decisiones a coordinar con el frontend
 
@@ -270,5 +270,3 @@ quedan pendientes para cuando se migre a PostgreSQL, como indica `AGENTS.md`.
   frontend necesita mostrarla antes del login, hay que acordar hacerla pública.
 - No hay CORS configurado; si el frontend corre en otro origen, hay que
   acordar los orígenes permitidos.
-- La migración a PostgreSQL (URL, `timestamptz`, bloqueo de filas y pruebas de
-  concurrencia) se hace cuando el desarrollador lo indique.

@@ -83,11 +83,14 @@ de `utils/codigos.py`. El envío está en `services/correo.py` y siempre ocurre
 **después** de confirmar la transacción; si falla, la reserva igual se crea y la
 API responde `correo_enviado: false`.
 
-### Restricciones de concurrencia en SQLite
+### Restricciones de concurrencia en PostgreSQL
 
 - La defensa final contra duplicados es el índice único parcial sobre
   `(fecha, franja_horaria_id)` para `pendiente`, `confirmado` y
   `cancelacion_solicitada`.
-- SQLite no bloquea filas, así que la prueba real de concurrencia (dos clientes
-  al mismo horario, mismo cliente reservando dos turnos en paralelo) se hace
-  recién después de migrar a PostgreSQL con `timestamptz`.
+- PostgreSQL bloquea filas: la reserva toma `SELECT ... FOR UPDATE` sobre el
+  usuario y la franja dentro de la misma transacción, así las altas del mismo
+  cliente se serializan.
+- Las pruebas reales de concurrencia (dos clientes al mismo horario, mismo
+  cliente reservando dos turnos en paralelo) están en
+  `tests/api/test_concurrencia.py` y corren con commits reales.

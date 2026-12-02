@@ -11,7 +11,7 @@ class Configuracion(BaseSettings):
         extra="ignore",
     )
 
-    url_base_datos: str = "sqlite:///./barberia.db"
+    url_base_datos: str
     secreto_jwt: str
     algoritmo_jwt: str = "HS256"
     minutos_token_acceso: int = 30
