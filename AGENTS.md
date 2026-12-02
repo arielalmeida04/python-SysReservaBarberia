@@ -259,3 +259,4 @@ Fuera de alcance: pagos, WhatsApp, feriados y cierres puntuales, múltiples barb
 - Escribí clases, funciones y tablas con nombres claros en español.
 - No sumes dependencias ni funciones fuera del alcance sin acordarlo.
 - No hagas commits por tu cuenta. Después de cada cambio, indicá qué archivos tocaste, qué pruebas corriste, qué quedó pendiente y si sugerís un commit.
+- No modifiques `AGENTS.md` ni `README.md` sin pedir permiso explícito al desarrollador y esperar su OK, aunque el cambio parezca obvio o venga incluido en otra tarea.
