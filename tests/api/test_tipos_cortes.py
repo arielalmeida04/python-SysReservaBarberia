@@ -1,6 +1,16 @@
+from decimal import Decimal
+
 from sqlalchemy import delete, select
 
+from model.rol import (
+    PERMISO_GESTIONAR_TIPOS_CORTES,
+    ROL_ADMIN,
+    Permiso,
+    Rol,
+    RolPermiso,
+)
 from model.tipo_corte import TipoCorte
+from model.tipos import Genero
 from repositories.seed import sembrar_tipos_cortes
 from tests.comunes import (
     cabecera,
@@ -63,6 +73,9 @@ def test_catalogo_inicial_visible_para_cliente_y_recepcion(entorno_api):
 
 def test_admin_crea_actualiza_y_elimina_tipos_de_corte(entorno_api):
     admin = _admin(entorno_api)
+    inicial_id = entorno_api.cliente.get(
+        "/tipos-cortes", headers=admin
+    ).json()[0]["id"]
 
     creado = entorno_api.cliente.post(
         "/tipos-cortes",
@@ -101,9 +114,7 @@ def test_admin_crea_actualiza_y_elimina_tipos_de_corte(entorno_api):
     assert eliminado.status_code == 204
 
     restantes = entorno_api.cliente.get("/tipos-cortes", headers=admin).json()
-    assert [t["id"] for t in restantes] == [tipo_corte_inicial(
-        entorno_api.cliente, token_admin(entorno_api.cliente)
-    )]
+    assert [t["id"] for t in restantes] == [inicial_id]
 
 
 def test_recepcion_y_cliente_no_administran_tipos_de_corte(entorno_api):
@@ -259,3 +270,186 @@ def test_sembrado_de_tipos_de_corte_es_idempotente(entorno_api):
         tipos = list(sesion.scalars(select(TipoCorte)))
         assert len(tipos) == 1
         assert tipos[0].nombre == "Corte de pelo + barba"
+
+
+def test_validacion_de_entrada_del_tipo_de_corte(entorno_api):
+    admin = _admin(entorno_api)
+    casos = [
+        {"nombre": "   ", "precio": 1000, "genero": "UNISEX"},
+        {"nombre": "Precio negativo", "precio": -1, "genero": "UNISEX"},
+        {"nombre": "Género inválido", "precio": 1000, "genero": "OTRO"},
+    ]
+
+    for datos in casos:
+        respuesta = entorno_api.cliente.post(
+            "/tipos-cortes", json=datos, headers=admin
+        )
+        assert respuesta.status_code == 422, respuesta.text
+
+
+def test_actualizacion_parcial_y_errores_de_tipo_inexistente(entorno_api):
+    admin = _admin(entorno_api)
+    creado = entorno_api.cliente.post(
+        "/tipos-cortes",
+        json={"nombre": "Fade", "precio": 7000, "genero": "MASCULINO"},
+        headers=admin,
+    ).json()
+
+    solo_precio = entorno_api.cliente.patch(
+        f"/tipos-cortes/{creado['id']}",
+        json={"precio": 7500.25},
+        headers=admin,
+    )
+    assert solo_precio.status_code == 200, solo_precio.text
+    assert solo_precio.json() == {
+        "id": creado["id"],
+        "nombre": "Fade",
+        "precio": 7500.25,
+        "genero": "MASCULINO",
+    }
+
+    sin_cambios = entorno_api.cliente.patch(
+        f"/tipos-cortes/{creado['id']}", json={}, headers=admin
+    )
+    assert sin_cambios.status_code == 200, sin_cambios.text
+    assert sin_cambios.json() == solo_precio.json()
+
+    genero_invalido = entorno_api.cliente.patch(
+        f"/tipos-cortes/{creado['id']}",
+        json={"genero": "OTRO"},
+        headers=admin,
+    )
+    assert genero_invalido.status_code == 422
+
+    patch_inexistente = entorno_api.cliente.patch(
+        "/tipos-cortes/999999", json={}, headers=admin
+    )
+    assert patch_inexistente.status_code == 404
+    assert (
+        patch_inexistente.json()["detail"]["codigo"]
+        == "tipo_corte_no_encontrado"
+    )
+
+    delete_inexistente = entorno_api.cliente.delete(
+        "/tipos-cortes/999999", headers=admin
+    )
+    assert delete_inexistente.status_code == 404
+    assert (
+        delete_inexistente.json()["detail"]["codigo"]
+        == "tipo_corte_no_encontrado"
+    )
+
+
+def test_recepcion_carga_turno_presencial_con_tipo_de_corte(entorno_api):
+    cliente = _cliente(entorno_api)
+    token = cliente["Authorization"].removeprefix("Bearer ")
+    fecha, franja_id = dia_y_franja_libre(entorno_api.cliente, token)
+    recepcion = _recepcionista(entorno_api)
+    admin = _admin(entorno_api)
+
+    usuarios = entorno_api.cliente.get("/usuarios", headers=admin).json()
+    cliente_id = next(
+        u["id"] for u in usuarios if u["email"] == "cliente-tipos@ejemplo.com"
+    )
+    tipo_id = tipo_corte_inicial(entorno_api.cliente, token)
+
+    creado = entorno_api.cliente.post(
+        "/admin/turnos",
+        json={
+            "usuario_id": cliente_id,
+            "fecha": fecha,
+            "franja_horaria_id": franja_id,
+            "tipo_corte_id": tipo_id,
+        },
+        headers=recepcion,
+    )
+    assert creado.status_code == 201, creado.text
+    assert creado.json()["estado"] == "confirmado"
+
+    agenda = entorno_api.cliente.get(
+        "/admin/turnos", params={"fecha": fecha}, headers=admin
+    ).json()["turnos"]
+    fila = next(f for f in agenda if f["id"] == creado.json()["id"])
+    assert fila["tipo_corte_id"] == tipo_id
+
+
+def test_admin_turno_valida_tipo_de_corte_inexistente_y_obligatorio(
+    entorno_api,
+):
+    cliente = _cliente(entorno_api)
+    token = cliente["Authorization"].removeprefix("Bearer ")
+    fecha, franja_id = dia_y_franja_libre(entorno_api.cliente, token)
+    admin = _admin(entorno_api)
+
+    usuarios = entorno_api.cliente.get("/usuarios", headers=admin).json()
+    cliente_id = next(
+        u["id"] for u in usuarios if u["email"] == "cliente-tipos@ejemplo.com"
+    )
+
+    inexistente = entorno_api.cliente.post(
+        "/admin/turnos",
+        json={
+            "usuario_id": cliente_id,
+            "fecha": fecha,
+            "franja_horaria_id": franja_id,
+            "tipo_corte_id": 999999,
+        },
+        headers=admin,
+    )
+    assert inexistente.status_code == 404
+    assert (
+        inexistente.json()["detail"]["codigo"] == "tipo_corte_no_encontrado"
+    )
+
+    sin_tipo = entorno_api.cliente.post(
+        "/admin/turnos",
+        json={
+            "usuario_id": cliente_id,
+            "fecha": fecha,
+            "franja_horaria_id": franja_id,
+        },
+        headers=admin,
+    )
+    assert sin_tipo.status_code == 422
+
+
+def test_sembrado_no_sobrescribe_un_tipo_existente(entorno_api):
+    with entorno_api.fabrica_sesion() as sesion:
+        tipo = sesion.scalar(select(TipoCorte))
+        tipo.precio = Decimal("9999.00")
+        sesion.commit()
+
+        assert sembrar_tipos_cortes(sesion) == 0
+        sesion.commit()
+
+        sesion.expire_all()
+        actualizado = sesion.scalar(select(TipoCorte))
+        assert actualizado.precio == Decimal("9999.00")
+        assert actualizado.nombre == "Corte de pelo + barba"
+        assert actualizado.genero == Genero.UNISEX
+
+
+def test_dueno_conserva_la_administracion_sin_la_relacion_del_permiso(
+    entorno_api,
+):
+    with entorno_api.fabrica_sesion() as sesion:
+        rol_admin = sesion.scalar(select(Rol).where(Rol.nombre == ROL_ADMIN))
+        permiso = sesion.scalar(
+            select(Permiso).where(
+                Permiso.nombre == PERMISO_GESTIONAR_TIPOS_CORTES
+            )
+        )
+        sesion.execute(
+            delete(RolPermiso).where(
+                RolPermiso.rol_id == rol_admin.id,
+                RolPermiso.permiso_id == permiso.id,
+            )
+        )
+        sesion.commit()
+
+    respuesta = entorno_api.cliente.post(
+        "/tipos-cortes",
+        json={"nombre": "Solo dueño", "precio": 5000, "genero": "UNISEX"},
+        headers=_admin(entorno_api),
+    )
+    assert respuesta.status_code == 201, respuesta.text
