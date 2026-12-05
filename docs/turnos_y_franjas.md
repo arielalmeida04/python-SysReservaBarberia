@@ -4,6 +4,14 @@ Este documento describe las entidades de agenda, el catálogo de tipos de corte 
 dónde viven sus reglas. Las reglas generales del sistema están en `AGENTS.md` y
 el contrato HTTP en `README.md`.
 
+Relaciones:
+
+```text
+turno -> usuario
+turno -> franja_horaria
+turno -> tipos_cortes
+```
+
 ## `franja_horaria`
 
 Es una **plantilla semanal**, no un turno concreto.
@@ -39,8 +47,15 @@ Catálogo de servicios y precios que se puede asignar a una reserva.
 El seed carga **Corte de pelo + barba** (12000, `UNISEX`) de forma idempotente.
 Solo el dueño crea, modifica o elimina tipos de corte; recepción y los clientes
 consultan el catálogo. La FK `turno.tipo_corte_id` usa `RESTRICT`: un tipo con
-turnos asociados no se elimina. La gestión está en `services/tipos_cortes.py` y
-las rutas `GET /tipos-cortes` y `POST/PATCH/DELETE /tipos-cortes`.
+turnos asociados no se elimina. El ORM expone la relación bidireccional
+`Turno.tipo_corte` / `TipoCorte.turnos`. La gestión está en
+`services/tipos_cortes.py` y las rutas `GET /tipos-cortes` y
+`POST/PATCH/DELETE /tipos-cortes`.
+
+`POST /turnos` y `POST /admin/turnos` reciben `tipo_corte_id` obligatorio y
+validan que exista antes de crear la reserva. Las respuestas `TurnoSalida` y
+`AdminTurnoSalida` incluyen ese id para que el frontend muestre el servicio
+reservado.
 
 ## `turno`
 

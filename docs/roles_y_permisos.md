@@ -8,7 +8,7 @@ modifica el modelo de RBAC.
 
 | Capacidad | Cliente | Recepcionista | Dueño (admin) |
 | --- | --- | --- | --- |
-| Reservar por internet y consultar turnos propios | Sí | Si además tiene turnos_propios | Sí |
+| Reservar por internet y consultar turnos propios | Sí | Sí, si además tiene `turnos_propios` | Sí |
 | Ver agenda y resolver cancelaciones | No | Sí | Sí |
 | Consultar datos de clientes | No | Sí | Sí |
 | Dar de alta clientes | Registro propio | Sí, rol cliente fijo | Sí |
@@ -45,6 +45,18 @@ tres permisos operativos a recepcionista. También carga el tipo de corte inicia
 **Corte de pelo + barba** sin duplicarlo. Crear el rol no asigna automáticamente
 usuarios existentes: el dueño elige a quién incorporarlo. Roles y permisos
 base no se pueden renombrar ni eliminar.
+
+### Tipos de corte
+
+`gestionar_tipos_cortes` es exclusivo del dueño. `GET /tipos-cortes` está
+disponible para cualquier usuario autenticado: el cliente compara precios y
+recepción selecciona el servicio al cargar un turno. `POST`, `PATCH` y `DELETE`
+se validan con `@protected` y con `TipoCorteService`, que exige al dueño;
+recepción y los clientes reciben `403`.
+
+El seed carga **Corte de pelo + barba** sin duplicarlo ni sobrescribir cambios
+posteriores. Un nombre repetido responde `409 tipo_corte_duplicado`; eliminar un
+tipo con turnos asociados responde `409 tipo_corte_en_uso` (FK `RESTRICT`).
 
 ## Validación
 

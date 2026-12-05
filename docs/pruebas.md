@@ -65,7 +65,7 @@ Los helpers de `tests/comunes.py` agrupan las operaciones repetidas:
 | `tests/api/test_disponibilidad.py` | Rango de fechas, días sin atención y formato de franjas. |
 | `tests/api/test_turnos_cliente.py` | Alta, confirmación, reenvío, vencimiento, cupo, titularidad y `mis-turnos`. |
 | `tests/api/test_admin.py` | Agenda, cancelaciones, franjas y permisos de administración. |
-| `tests/api/test_tipos_cortes.py` | Catálogo inicial, CRUD solo del dueño, `403` para recepción y clientes, nombre único, tipo en uso y vínculo con turnos. |
+| `tests/api/test_tipos_cortes.py` | Catálogo inicial, CRUD solo del dueño, validaciones `422`, `403` para recepción y clientes, nombre único, `404`, tipo en uso, seed idempotente sin sobrescritura, turnos presenciales y vínculo con turnos. |
 | `tests/api/test_rbac.py` | CRUD de usuarios, roles y permisos; entidades base protegidas. |
 | `tests/middlewares/test_auth.py` | Sin token, token inválido, usuario inexistente, roles intermedios y `403` por falta de permiso. |
 | `tests/services/test_servicios.py` | Fachada `TurnoService`, helpers de códigos, estado visible y validación de fechas. |
