@@ -4,7 +4,7 @@
 
 Trabajá solo en el backend con Python, FastAPI y Uvicorn. El frontend se hace por separado; coordiná el contrato con el equipo antes de modificar las rutas.
 
-El sistema cubre registro, login, consulta de disponibilidad, reserva, confirmación por correo y cancelación. El dueño administra las franjas y los turnos. Los pagos se hacen en el local, fuera del sistema.
+El sistema cubre registro, login, consulta de disponibilidad, reserva, confirmación por correo y cancelación. El dueño administra las franjas, los tipos de corte y los turnos. Los pagos se hacen en el local, fuera del sistema.
 
 ### Base de datos
 
@@ -48,16 +48,31 @@ La barbería abre **de martes a sábado**, con turnos de 30 minutos:
 
 Los permisos incluyen `turnos_propios`, `gestionar_turnos`, `gestionar_franjas`,
 `gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos`,
-`consultar_clientes` y `registrar_clientes`. `cliente` recibe `turnos_propios`.
+`consultar_clientes`, `registrar_clientes` y `gestionar_tipos_cortes`.
+`cliente` recibe `turnos_propios`.
 `admin` representa al único dueño y tiene acceso a todas las funciones.
 `recepcionista` recibe `gestionar_turnos`, `consultar_clientes` y
 `registrar_clientes`. Un usuario sin autorización responde `403`.
 
+### `tipos_cortes`
+
+| Campo | Regla |
+| --- | --- |
+| id | Clave primaria |
+| nombre | Nombre del tipo de corte o servicio; único |
+| precio | Precio del servicio (`Numeric(10,2)`, mayor o igual a cero) |
+| genero | `UNISEX`, `MASCULINO` o `FEMENINO` |
+
+El seed carga **Corte de pelo + barba**, precio **12000** y género **UNISEX**. La carga es idempotente: si el nombre ya existe, no se duplica ni se sobrescribe. Solo el dueño puede crear, modificar o eliminar tipos de corte y sus precios; recepción y los clientes únicamente consultan el catálogo. No se elimina un tipo de corte que tenga turnos asociados.
+
 ### Política de dueño y recepción
 
-- Solo el dueño administra cuentas existentes, roles, permisos y franjas.
-  Asignar permisos administrativos a otro rol no habilita esas operaciones.
-- Recepción puede consultar clientes, dar de alta clientes y gestionar turnos.
+- Solo el dueño administra cuentas existentes, roles, permisos, franjas y
+  tipos de corte. Asignar permisos administrativos a otro rol no habilita esas
+  operaciones.
+- Recepción puede consultar clientes, dar de alta clientes, gestionar turnos y
+  consultar el catálogo de tipos de corte para seleccionar uno al cargar una
+  reserva. No puede crear, modificar ni eliminar tipos de corte ni sus precios.
   El alta presencial usa los mismos datos obligatorios que el registro público,
   incluida contraseña y email; siempre crea un cliente, sin roles elegibles.
 - La API no crea un segundo dueño ni permite quitar su rol o eliminar su cuenta.
@@ -97,6 +112,7 @@ La combinación `(dia, hora)` es única. La franja es una **plantilla semanal**:
 | id | Clave primaria |
 | usuario_id | FK obligatoria a `usuario` |
 | franja_horaria_id | FK obligatoria a `franja_horaria` |
+| tipo_corte_id | FK obligatoria a `tipos_cortes`; identifica el servicio reservado |
 | fecha | Fecha local concreta de la reserva |
 | estado | Uno de los estados definidos abajo |
 | codigo_verificacion_hash | Huella del código de confirmación; no se devuelve por API |
@@ -121,7 +137,7 @@ Una solicitud de cancelación **no libera el cupo**. Si el turno empieza sin que
 ## 3. Flujo de reserva
 
 1. **Disponibilidad.** Aceptá fechas desde hoy hasta 30 días corridos después, inclusive, según la fecha local de la barbería. Para ese día, ofrecé únicamente franjas habilitadas cuyo inicio todavía no haya llegado. Excluí los confirmados, las cancelaciones solicitadas y los pendientes vigentes. La lista es orientativa: volvé a validar al crear el turno.
-2. **Reserva.** El frontend manda `fecha` y `franja_horaria_id`; sacá el `usuario_id` de la sesión. Validá la fecha, el día de la semana, la franja habilitada y que el horario sea futuro. Permití **hasta 2 turnos activos futuros por cliente**: cuentan los confirmados, las cancelaciones solicitadas y los pendientes vigentes. No cuentes turnos ya iniciados, cancelados ni pendientes vencidos.
+2. **Reserva.** El frontend manda `fecha`, `franja_horaria_id` y `tipo_corte_id`; sacá el `usuario_id` de la sesión. Validá la fecha, el día de la semana, la franja habilitada, que el horario sea futuro y que el tipo de corte exista. Permití **hasta 2 turnos activos futuros por cliente**: cuentan los confirmados, las cancelaciones solicitadas y los pendientes vigentes. No cuentes turnos ya iniciados, cancelados ni pendientes vencidos.
 3. **Concurrencia.** En una misma transacción, serializá las altas del mismo cliente bloqueando su fila antes de contar el cupo. Coordiná la lectura de la franja con la operación que la deshabilita para no aceptar altas después de que quede cerrada. Marcá como `vencido` el pendiente expirado de ese horario, si lo hay, e insertá la nueva reserva. La defensa final contra duplicados es un **índice único parcial de PostgreSQL** sobre `(fecha, franja_horaria_id)` para `pendiente`, `confirmado` y `cancelacion_solicitada`. No uses la hora actual en el índice. Devolvé `409` si el horario se ocupó o si se alcanzó el cupo, con errores distintos para que el frontend sepa qué mostrar.
 4. **Código y plazo.** Creá la reserva como `pendiente`, con un código aleatorio de un solo uso. El plazo es **10 minutos o hasta el inicio del turno, lo que ocurra primero**. Protegé la huella del código corto con un secreto del entorno. Enviá el correo después de confirmar la transacción. Si falla el envío, devolvé igual la reserva creada con `correo_enviado: false`; el cliente no tiene que volver a reservar.
 5. **Confirmación y reenvío.** Solo el titular puede confirmar o reenviar mientras el turno esté pendiente y vigente. Validá código, plazo y estado de forma atómica. Al quinto intento fallido, marcá el turno como `vencido` y liberá el cupo. Al confirmar, invalidá el código. Permití un reenvío como máximo por minuto y por turno. Generá un código nuevo, invalidá el anterior y respetá el plazo y el contador de intentos existentes. No mantengas la transacción abierta durante el envío del correo.
@@ -144,6 +160,7 @@ api/
   permisos.py           administración del catálogo de permisos
   disponibilidad.py     GET /disponibilidad
   turnos.py             rutas del cliente
+  tipos_cortes.py       catálogo de tipos de corte y administración
   admin.py              agenda, cancelaciones y franjas
   model/                esquemas Pydantic de entrada y salida
   middlewares/
@@ -156,15 +173,16 @@ model/
   usuario.py            tabla usuario
   rol.py                rol, permiso, usuario_rol, rol_permiso y constantes
   franja_horaria.py     plantilla semanal
+  tipo_corte.py         catálogo de tipos de corte
   turno.py              reservas
   esquemas/             esquemas Pydantic (auth, usuarios, roles, turnos, etc.)
 repositories/
   database.py           engine, SesionLocal y obtener_sesion
   transacciones.py      contextmanager de commit/rollback
-  usuarios.py  roles.py  permisos.py  franjas.py  turnos.py  seed.py
+  usuarios.py  roles.py  permisos.py  franjas.py  tipos_cortes.py  turnos.py  seed.py
 services/
   autenticacion.py  usuarios.py  roles.py  permisos.py
-  jwt.py  correo.py  disponibilidad.py  franjas.py
+  jwt.py  correo.py  disponibilidad.py  franjas.py  tipos_cortes.py
   turnos.py              fachada de operaciones de turnos
   reservas.py            creación de reservas y envío inicial
   verificacion_turnos.py confirmación y reenvío de códigos
@@ -196,10 +214,10 @@ Los endpoints se protegen con `@protected` o `@protected(permiso="...")`. Las
 claves van en variables de entorno. No incluir contraseñas, códigos ni sus
 hashes en respuestas o logs.
 
-- **Cliente:** puede registrarse, ver disponibilidad, reservar, confirmar, reenviar el código, ver sus turnos y solicitar la cancelación de un turno propio. Requiere `turnos_propios`.
-- **Admin:** único dueño, provisionado fuera del registro público. Accede a todas las funciones aunque se quiten relaciones de permisos de su rol. Respeta las reglas de negocio y la titularidad de las rutas personales.
-- **Recepcionista:** consulta y registra clientes, carga turnos confirmados y resuelve cancelaciones. No administra cuentas existentes, roles, permisos ni franjas.
-- **Roles intermedios:** el dueño puede delegar permisos operativos. `gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos` y `gestionar_franjas` son exclusivos del dueño, aunque otro rol conserve asignaciones antiguas.
+- **Cliente:** puede registrarse, ver disponibilidad, consultar el catálogo de tipos de corte, reservar, confirmar, reenviar el código, ver sus turnos y solicitar la cancelación de un turno propio. Requiere `turnos_propios`.
+- **Admin:** único dueño, provisionado fuera del registro público. Accede a todas las funciones aunque se quiten relaciones de permisos de su rol. Administra los tipos de corte y sus precios. Respeta las reglas de negocio y la titularidad de las rutas personales.
+- **Recepcionista:** consulta y registra clientes, consulta los tipos de corte disponibles, carga turnos confirmados y resuelve cancelaciones. No administra cuentas existentes, roles, permisos, franjas ni tipos de corte.
+- **Roles intermedios:** el dueño puede delegar permisos operativos. `gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos`, `gestionar_franjas` y `gestionar_tipos_cortes` son exclusivos del dueño, aunque otro rol conserve asignaciones antiguas.
 - El registro público nunca acepta un rol elegido por el cliente. Los servicios validan la titularidad; no alcanza con ocultar botones en el frontend.
 
 ## 5. Contrato mínimo con el frontend
@@ -209,13 +227,17 @@ hashes en respuestas o logs.
 | `POST /auth/registro` | Datos de registro; crea solo clientes |
 | `POST /auth/login` | Email y contraseña; devuelve token de acceso |
 | `GET /disponibilidad?fecha=YYYY-MM-DD` | Devuelve franjas libres con `franja_horaria_id` y `hora` |
+| `GET /tipos-cortes` | Catálogo de tipos de corte con `id`, `nombre`, `precio` y `genero`; lo consulta cualquier usuario autenticado |
+| `POST /tipos-cortes` | Solo dueño; recibe `nombre`, `precio` y `genero`; devuelve `201` |
+| `PATCH /tipos-cortes/{id}` | Solo dueño; actualiza `nombre`, `precio` y/o `genero` |
+| `DELETE /tipos-cortes/{id}` | Solo dueño; responde `409` si el tipo tiene turnos asociados |
 | `GET /mis-turnos` | Devuelve los turnos propios separados en próximos e historial |
-| `POST /turnos` | Recibe `fecha` y `franja_horaria_id`; devuelve `201` con `id`, `estado`, `vence_en` y `correo_enviado` |
+| `POST /turnos` | Recibe `fecha`, `franja_horaria_id` y `tipo_corte_id`; devuelve `201` con `id`, `estado`, `vence_en` y `correo_enviado` |
 | `POST /turnos/{id}/confirmar` | Recibe `codigo`; devuelve el estado resultante o un error de validación |
 | `POST /turnos/{id}/reenviar-codigo` | Devuelve el resultado del envío y el mismo `vence_en` |
 | `POST /turnos/{id}/solicitar-cancelacion` | Pasa a `cancelacion_solicitada` |
-| `GET /admin/turnos?fecha=YYYY-MM-DD` | Devuelve la agenda de esa fecha |
-| `POST /admin/turnos` | Recibe `usuario_id`, `fecha`, `franja_horaria_id` y `detalle` opcional; devuelve `201` con `id` y `estado: confirmado`, sin código ni correo |
+| `GET /admin/turnos?fecha=YYYY-MM-DD` | Devuelve la agenda de esa fecha, con `tipo_corte_id` en cada turno |
+| `POST /admin/turnos` | Recibe `usuario_id`, `fecha`, `franja_horaria_id`, `tipo_corte_id` y `detalle` opcional; devuelve `201` con `id` y `estado: confirmado`, sin código ni correo |
 | `GET /admin/disponibilidad?fecha=YYYY-MM-DD` | Disponibilidad para personal con `gestionar_turnos` |
 | `POST /admin/turnos/{id}/cancelar` | Cancela directamente o acepta la solicitud |
 | `POST /admin/turnos/{id}/rechazar-cancelacion` | Devuelve a `confirmado` |
@@ -239,7 +261,7 @@ Usá fechas `YYYY-MM-DD`, horas de agenda `HH:MM` y fecha-hora ISO 8601 con zona
 
 Primero presentar el plan y esperar el OK. Definir modelos, migraciones y capas. Después implementar autenticación, disponibilidad y la reserva; por último, confirmar, reenviar y cancelar. Todo esto se desarrolla y prueba con PostgreSQL.
 
-El proyecto incluye tests automatizados en `tests/`, organizados por capa (`api/`, `services/`, `middlewares/`) con pytest y `TestClient`. Cada sesión de tests crea un esquema temporal `pytest_<aleatorio>` dentro de `sysbarberia25dejunio`, aplica las migraciones, limpia y siembra antes de cada test y aísla el correo. Las guías de `docs/` describen JWT, cómo probar, roles y permisos, y las entidades `turno` y `franja_horaria`. Cualquier cambio de estructura se refleja primero en este archivo y después en `README.md`.
+El proyecto incluye tests automatizados en `tests/`, organizados por capa (`api/`, `services/`, `middlewares/`) con pytest y `TestClient`. Cada sesión de tests crea un esquema temporal `pytest_<aleatorio>` dentro de `sysbarberia25dejunio`, aplica las migraciones, limpia y siembra antes de cada test y aísla el correo. Las guías de `docs/` describen JWT, cómo probar, roles y permisos, y las entidades `turno`, `franja_horaria` y `tipos_cortes`. Cualquier cambio de estructura se refleja primero en este archivo y después en `README.md`.
 
 La migración a PostgreSQL ya está hecha: la URL, `timestamptz`, el bloqueo de filas y las pruebas de concurrencia reales están implementados y verificados con la suite completa.
 
@@ -250,6 +272,7 @@ La migración a PostgreSQL ya está hecha: la URL, `timestamptz`, el bloqueo de 
 - El reenvío invalida el código anterior sin alterar el plazo ni el contador. Si falla el correo, no se crea otro turno.
 - Un confirmado que ya empezó va al historial y no se puede cancelar. Una solicitud abierta conserva el cupo; aceptar la libera y rechazarla mantiene la reserva.
 - Cambiar la plantilla semanal no mueve turnos existentes. No se ofrecen turnos fuera de horario, los lunes, los domingos ni pasados los 30 días.
+- Solo el dueño administra los tipos de corte; recepción y los clientes consultan el catálogo, y recepción puede seleccionar un tipo al cargar una reserva.
 - Un cliente no puede operar sobre turnos ajenos ni acceder a rutas de admin.
 
 Fuera de alcance: pagos, WhatsApp, feriados y cierres puntuales, múltiples barberos, asistencia, refresh tokens, recuperación de contraseña y desarrollo del frontend.

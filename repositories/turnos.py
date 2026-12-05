@@ -18,6 +18,7 @@ class TurnoRepository:
         *,
         usuario_id: int,
         franja_horaria_id: int,
+        tipo_corte_id: int,
         fecha: date,
         estado: EstadoTurno,
         codigo_verificacion_hash: str | None,
@@ -28,6 +29,7 @@ class TurnoRepository:
         turno = Turno(
             usuario_id=usuario_id,
             franja_horaria_id=franja_horaria_id,
+            tipo_corte_id=tipo_corte_id,
             fecha=fecha,
             estado=estado,
             codigo_verificacion_hash=codigo_verificacion_hash,

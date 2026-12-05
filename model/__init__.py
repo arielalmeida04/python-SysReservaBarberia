@@ -6,6 +6,7 @@ from model.rol import (
     PERMISO_GESTIONAR_TURNOS,
     PERMISO_GESTIONAR_USUARIOS,
     PERMISO_TURNOS_PROPIOS,
+    PERMISO_GESTIONAR_TIPOS_CORTES,
     PERMISOS_BASE,
     ROL_ADMIN,
     ROL_CLIENTE,
@@ -20,7 +21,9 @@ from model.tipos import (
     DiaSemana,
     EstadoTurno,
     FechaHoraUTC,
+    Genero,
 )
+from model.tipo_corte import TipoCorte
 from model.turno import Turno
 from model.usuario import Usuario
 
@@ -30,11 +33,13 @@ __all__ = [
     "EstadoTurno",
     "FechaHoraUTC",
     "FranjaHoraria",
+    "Genero",
     "PERMISO_GESTIONAR_FRANJAS",
     "PERMISO_GESTIONAR_PERMISOS",
     "PERMISO_GESTIONAR_ROLES",
     "PERMISO_GESTIONAR_TURNOS",
     "PERMISO_GESTIONAR_USUARIOS",
+    "PERMISO_GESTIONAR_TIPOS_CORTES",
     "PERMISO_TURNOS_PROPIOS",
     "PERMISOS_BASE",
     "Permiso",
@@ -43,6 +48,7 @@ __all__ = [
     "ROLES_BASE",
     "Rol",
     "RolPermiso",
+    "TipoCorte",
     "Turno",
     "Usuario",
     "UsuarioRol",

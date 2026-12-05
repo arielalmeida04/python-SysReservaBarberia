@@ -18,6 +18,7 @@ class AdminTurnoSalida(BaseModel):
     fecha: date
     hora: str
     estado: EstadoTurno
+    tipo_corte_id: int
     detalle: str | None
     vence_en: datetime
     cliente: ClienteSalida

@@ -16,6 +16,7 @@ def main() -> None:
         raise SystemExit(1)
 
     print(f"Franjas creadas: {resultado['franjas_creadas']}")
+    print(f"Tipos de corte creados: {resultado['tipos_cortes_creados']}")
     if resultado["admin"] is not None:
         print(f"Administrador listo: {resultado['admin']}")
     else:

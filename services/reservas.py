@@ -9,6 +9,7 @@ from model.usuario import Usuario
 from model.rol import PERMISO_GESTIONAR_TURNOS
 from repositories.franjas import FranjaRepository
 from repositories.transacciones import transaccion
+from repositories.tipos_cortes import TipoCorteRepository
 from repositories.turnos import TurnoRepository
 from repositories.usuarios import UsuarioRepository
 from services.correo import CorreoService
@@ -25,11 +26,13 @@ class ReservaService:
         self,
         turnos: TurnoRepository,
         franjas: FranjaRepository,
+        tipos_cortes: TipoCorteRepository,
         usuarios: UsuarioRepository,
         correo: CorreoService,
     ):
         self.turnos = turnos
         self.franjas = franjas
+        self.tipos_cortes = tipos_cortes
         self.usuarios = usuarios
         self.correo = correo
 
@@ -47,16 +50,18 @@ class ReservaService:
 
     def crear_turno(
         self, usuario: Usuario, *, fecha: date, franja_horaria_id: int,
-        detalle: str | None = None, ahora: datetime | None = None,
+        tipo_corte_id: int, detalle: str | None = None,
+        ahora: datetime | None = None,
     ) -> tuple[Turno, bool]:
         return self._crear_turno(
             usuario, fecha=fecha, franja_horaria_id=franja_horaria_id,
-            detalle=detalle, ahora=ahora,
+            tipo_corte_id=tipo_corte_id, detalle=detalle, ahora=ahora,
         )
 
     def crear_turno_presencial(
         self, actor: Usuario, *, usuario_id: int, fecha: date,
-        franja_horaria_id: int, detalle: str | None = None,
+        franja_horaria_id: int, tipo_corte_id: int,
+        detalle: str | None = None,
     ) -> Turno:
         AutenticacionService.exigir_permiso(actor, PERMISO_GESTIONAR_TURNOS)
         cliente = self.usuarios.obtener_cliente_por_id(usuario_id)
@@ -64,7 +69,7 @@ class ReservaService:
             raise ErrorApi(404, "cliente_no_encontrado", "El cliente no existe.")
         turno, _ = self._crear_turno(
             cliente, fecha=fecha, franja_horaria_id=franja_horaria_id,
-            detalle=detalle, confirmado=True,
+            tipo_corte_id=tipo_corte_id, detalle=detalle, confirmado=True,
         )
         return turno
 
@@ -74,6 +79,7 @@ class ReservaService:
         *,
         fecha: date,
         franja_horaria_id: int,
+        tipo_corte_id: int,
         detalle: str | None = None,
         ahora: datetime | None = None,
         confirmado: bool = False,
@@ -125,6 +131,13 @@ class ReservaService:
                         "La franja ya no admite nuevas reservas.",
                     )
 
+                if self.tipos_cortes.obtener_por_id(tipo_corte_id) is None:
+                    raise ErrorApi(
+                        404,
+                        "tipo_corte_no_encontrado",
+                        "El tipo de corte no existe.",
+                    )
+
                 inicio = tiempo.inicio_turno(fecha, franja.hora)
                 if inicio <= ahora:
                     raise ErrorApi(
@@ -157,6 +170,7 @@ class ReservaService:
                 turno = self.turnos.crear(
                     usuario_id=usuario.id,
                     franja_horaria_id=franja.id,
+                    tipo_corte_id=tipo_corte_id,
                     fecha=fecha,
                     estado=EstadoTurno.confirmado if confirmado else EstadoTurno.pendiente,
                     codigo_verificacion_hash=hashear_codigo(codigo) if codigo is not None else None,

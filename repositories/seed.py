@@ -1,4 +1,5 @@
 from datetime import time
+from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
@@ -6,6 +7,7 @@ from model.rol import (
     PERMISO_GESTIONAR_FRANJAS,
     PERMISO_GESTIONAR_PERMISOS,
     PERMISO_GESTIONAR_ROLES,
+    PERMISO_GESTIONAR_TIPOS_CORTES,
     PERMISO_GESTIONAR_TURNOS,
     PERMISO_GESTIONAR_USUARIOS,
     PERMISO_TURNOS_PROPIOS,
@@ -17,10 +19,12 @@ from model.rol import (
     ROL_RECEPCIONISTA,
     ROLES_BASE,
 )
+from model.tipos import Genero
 from model.usuario import Usuario
 from repositories.franjas import FranjaRepository
 from repositories.permisos import PermisoRepository
 from repositories.roles import RolRepository
+from repositories.tipos_cortes import TipoCorteRepository
 from repositories.usuarios import UsuarioRepository
 from utils.configuracion import configuracion
 from utils.contrasenas import hashear_contrasena
@@ -55,6 +59,7 @@ DESCRIPCIONES_PERMISOS = {
     PERMISO_GESTIONAR_PERMISOS: "Administrar el catálogo de permisos.",
     PERMISO_CONSULTAR_CLIENTES: "Consultar datos de clientes.",
     PERMISO_REGISTRAR_CLIENTES: "Dar de alta clientes sin elegir roles.",
+    PERMISO_GESTIONAR_TIPOS_CORTES: "Administrar los tipos de corte y sus precios.",
 }
 
 DESCRIPCIONES_ROLES = {
@@ -108,6 +113,19 @@ def sembrar_franjas(sesion: Session) -> int:
                 repo.crear(dia=dia, hora=hora)
                 creadas += 1
     return creadas
+
+
+def sembrar_tipos_cortes(sesion: Session) -> int:
+    repo = TipoCorteRepository(sesion)
+    creados = 0
+    if repo.obtener_por_nombre("Corte de pelo + barba") is None:
+        repo.crear(
+            nombre="Corte de pelo + barba",
+            precio=Decimal("12000.00"),
+            genero=Genero.UNISEX,
+        )
+        creados += 1
+    return creados
 
 
 def sembrar_admin(
@@ -166,6 +184,7 @@ def sembrar_admin(
 def sembrar_todo(sesion: Session) -> dict[str, object]:
     sembrar_roles_y_permisos(sesion)
     franjas_creadas = sembrar_franjas(sesion)
+    tipos_cortes_creados = sembrar_tipos_cortes(sesion)
 
     admin = None
     if configuracion.admin_email and configuracion.admin_contrasena:
@@ -181,5 +200,6 @@ def sembrar_todo(sesion: Session) -> dict[str, object]:
     sesion.commit()
     return {
         "franjas_creadas": franjas_creadas,
+        "tipos_cortes_creados": tipos_cortes_creados,
         "admin": admin.email if admin is not None else None,
     }

@@ -1,8 +1,8 @@
 # Turnos y franjas horarias
 
-Este documento describe las dos entidades de agenda y dónde viven sus reglas.
-Las reglas generales del sistema están en `AGENTS.md` y el contrato HTTP en
-`README.md`.
+Este documento describe las entidades de agenda, el catálogo de tipos de corte y
+dónde viven sus reglas. Las reglas generales del sistema están en `AGENTS.md` y
+el contrato HTTP en `README.md`.
 
 ## `franja_horaria`
 
@@ -25,14 +25,32 @@ La gestión está en `services/franjas.py` (`FranjaService`): `listar_todas` y
 `cambiar_habilitada`. Las rutas son `GET /admin/franjas` y
 `PATCH /admin/franjas/{id}`, con permiso `gestionar_franjas`, exclusivo del dueño.
 
+## `tipos_cortes`
+
+Catálogo de servicios y precios que se puede asignar a una reserva.
+
+| Campo | Regla |
+| --- | --- |
+| `id` | Clave primaria. |
+| `nombre` | Nombre único del tipo de corte o servicio. |
+| `precio` | `Numeric(10,2)`, mayor o igual a cero. |
+| `genero` | `UNISEX`, `MASCULINO` o `FEMENINO`. |
+
+El seed carga **Corte de pelo + barba** (12000, `UNISEX`) de forma idempotente.
+Solo el dueño crea, modifica o elimina tipos de corte; recepción y los clientes
+consultan el catálogo. La FK `turno.tipo_corte_id` usa `RESTRICT`: un tipo con
+turnos asociados no se elimina. La gestión está en `services/tipos_cortes.py` y
+las rutas `GET /tipos-cortes` y `POST/PATCH/DELETE /tipos-cortes`.
+
 ## `turno`
 
-Es una reserva concreta: fecha local, franja, titular y estado.
+Es una reserva concreta: fecha local, franja, titular, tipo de corte y estado.
 
 | Campo | Regla |
 | --- | --- |
 | `id` | Clave primaria. |
 | `usuario_id` / `franja_horaria_id` | Foreign keys obligatorias. |
+| `tipo_corte_id` | FK obligatoria a `tipos_cortes`; identifica el servicio reservado. |
 | `fecha` | Fecha local concreta (`YYYY-MM-DD`). |
 | `estado` | `pendiente`, `confirmado`, `cancelacion_solicitada`, `cancelado` o `vencido`. |
 | `codigo_verificacion_hash` | HMAC-SHA256 del código con `PEPPER_CODIGO`. Nunca se expone. |
@@ -61,7 +79,8 @@ empieza sin respuesta del dueño, la solicitud queda en el historial.
 ### Servicios
 
 El dueño y recepción también pueden cargar una reserva presencial mediante
-`POST /admin/turnos`, indicando el `usuario_id` del cliente. Nace confirmada,
+`POST /admin/turnos`, indicando el `usuario_id` del cliente y el `tipo_corte_id`.
+Nace confirmada,
 sin código ni correo; conserva las validaciones de fecha, franja, disponibilidad
 y cupo. `POST /usuarios/clientes` permite dar de alta al cliente si no tiene
 cuenta. El permiso `gestionar_turnos` permite al personal cancelar reservas
@@ -73,7 +92,7 @@ usa la API. El comportamiento está repartido:
 
 | Servicio | Responsabilidad |
 | --- | --- |
-| `services/reservas.py` | Disponibilidad y alta; valida fecha, día, franja, horario futuro y cupo de 2 turnos activos. |
+| `services/reservas.py` | Disponibilidad y alta; valida fecha, día, franja, tipo de corte, horario futuro y cupo de 2 turnos activos. |
 | `services/verificacion_turnos.py` | Confirmación y reenvío: valida titularidad, estado, plazo, código, intentos y minuto de espera. |
 | `services/cancelacion_turnos.py` | Solicitud del cliente, cancelación directa del admin y rechazo de solicitudes. |
 | `services/consulta_turnos.py` | Turnos propios separados en próximos/historial y agenda del administrador. |

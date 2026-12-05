@@ -8,6 +8,7 @@ from tests.comunes import (
     dia_y_franja_libre,
     login,
     registrar,
+    tipo_corte_inicial,
 )
 from utils import tiempo
 
@@ -235,7 +236,13 @@ def test_limite_de_dos_turnos_activos(entorno_api):
     _, tercera = dia_y_franja_libre(entorno_api.cliente, token)
     respuesta = entorno_api.cliente.post(
         "/turnos",
-        json={"fecha": fecha, "franja_horaria_id": tercera},
+        json={
+            "fecha": fecha,
+            "franja_horaria_id": tercera,
+            "tipo_corte_id": tipo_corte_inicial(
+                entorno_api.cliente, token
+            ),
+        },
         headers=headers,
     )
     assert respuesta.status_code == 409

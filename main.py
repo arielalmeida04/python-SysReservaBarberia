@@ -8,6 +8,7 @@ from api import (
     login,
     permisos,
     roles,
+    tipos_cortes,
     turnos,
     usuarios,
 )
@@ -32,6 +33,7 @@ app = FastAPI(
 app.include_router(login.router)
 app.include_router(disponibilidad.router)
 app.include_router(turnos.router)
+app.include_router(tipos_cortes.router)
 app.include_router(admin.router)
 app.include_router(usuarios.router)
 app.include_router(roles.router)

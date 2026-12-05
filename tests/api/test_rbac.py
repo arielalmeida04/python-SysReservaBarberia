@@ -40,6 +40,7 @@ def test_catalogo_base_y_crud_de_permisos(entorno_api):
         "gestionar_permisos",
         "consultar_clientes",
         "registrar_clientes",
+        "gestionar_tipos_cortes",
     }
 
     creado = entorno_api.cliente.post(

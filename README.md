@@ -2,7 +2,7 @@
 
 Backend en **Python + FastAPI + Uvicorn** para registro, login, disponibilidad,
 reserva, confirmación por correo y cancelación de turnos. El dueño administra
-la agenda y las franjas horarias.
+la agenda, las franjas horarias y el catálogo de tipos de corte.
 
 Usa **PostgreSQL** como único motor de base de datos, con SQLAlchemy + Alembic.
 La URL se configura en `URL_BASE_DATOS` y es obligatoria.
@@ -36,6 +36,8 @@ idempotente:
 
 - crea roles, permisos y sus relaciones;
 - crea las **70 franjas** (martes a sábado, 09:30–12:30 y 16:30–19:30);
+- crea el tipo de corte inicial **Corte de pelo + barba** (precio 12000, género
+  `UNISEX`) sin duplicarlo en ejecuciones posteriores;
 - crea o actualiza el **administrador** con `ADMIN_EMAIL` y `ADMIN_CONTRASENA`
   del entorno, y le asigna el rol `admin`. El registro público nunca crea
   administradores.
@@ -77,13 +79,17 @@ middleware consulta los vigentes en la base en cada request.
 | `POST /auth/registro` | Público | Crea un cliente con el rol `cliente`. No acepta roles. |
 | `POST /auth/login` | Público | Devuelve `access_token` (30 min). |
 | `GET /disponibilidad?fecha=YYYY-MM-DD` | `turnos_propios` | Franjas libres del día. |
+| `GET /tipos-cortes` | Autenticado | Catálogo de cortes y precios. |
+| `POST /tipos-cortes` | `gestionar_tipos_cortes` | Solo dueño; crea un tipo de corte. |
+| `PATCH /tipos-cortes/{id}` | `gestionar_tipos_cortes` | Solo dueño; edita nombre, precio o género. |
+| `DELETE /tipos-cortes/{id}` | `gestionar_tipos_cortes` | Solo dueño; `409` si el tipo tiene turnos. |
 | `GET /mis-turnos` | `turnos_propios` | Turnos propios en `proximos` e `historial`. |
-| `POST /turnos` | `turnos_propios` | Crea una reserva pendiente y envía el código. |
+| `POST /turnos` | `turnos_propios` | Recibe `fecha`, `franja_horaria_id` y `tipo_corte_id`; crea una reserva pendiente y envía el código. |
 | `POST /turnos/{id}/confirmar` | `turnos_propios` | Confirma con el código de 6 dígitos. |
 | `POST /turnos/{id}/reenviar-codigo` | `turnos_propios` | Reenvía; máximo 1 vez por minuto. |
 | `POST /turnos/{id}/solicitar-cancelacion` | `turnos_propios` | Pasa a `cancelacion_solicitada`. |
 | `GET /admin/turnos?fecha=YYYY-MM-DD` | `gestionar_turnos` | Agenda completa de la fecha. |
-| `POST /admin/turnos` | `gestionar_turnos` | Turno confirmado: `usuario_id`, `fecha`, `franja_horaria_id`, `detalle` opcional. Sin código ni correo. |
+| `POST /admin/turnos` | `gestionar_turnos` | Turno confirmado: `usuario_id`, `fecha`, `franja_horaria_id`, `tipo_corte_id`, `detalle` opcional. Sin código ni correo. |
 | `GET /admin/disponibilidad?fecha=YYYY-MM-DD` | `gestionar_turnos` | Horarios disponibles para carga presencial. |
 | `POST /admin/turnos/{id}/cancelar` | `gestionar_turnos` | Cancela o acepta una solicitud. |
 | `POST /admin/turnos/{id}/rechazar-cancelacion` | `gestionar_turnos` | Vuelve a `confirmado`. |
@@ -120,11 +126,13 @@ Códigos principales:
 - `401 no_autenticado` / `token_invalido`
 - `403 sin_permiso`
 - `404 turno_no_encontrado` / `franja_no_encontrada` /
-  `usuario_no_encontrado` / `rol_no_encontrado` / `permiso_no_encontrado`
+  `usuario_no_encontrado` / `rol_no_encontrado` / `permiso_no_encontrado` /
+  `tipo_corte_no_encontrado`
 - `409 horario_ocupado` / `limite_turnos` / `franja_deshabilitada` /
   `estado_invalido` / `turno_iniciado` / `plazo_vencido` / `codigo_agotado` /
   `email_duplicado` / `rol_duplicado` / `permiso_duplicado` /
-  `rol_base` / `permiso_base` / `rol_con_usuarios` / `permiso_asignado`
+  `rol_base` / `permiso_base` / `rol_con_usuarios` / `permiso_asignado` /
+  `tipo_corte_duplicado` / `tipo_corte_en_uso`
 - `400 codigo_invalido` (incluye `intentos_restantes`) /
   `fecha_fuera_de_rango` / `dia_no_habilitado` /
   `franja_no_corresponde_al_dia` / `horario_pasado`
@@ -145,13 +153,14 @@ El modelo usa RBAC con `usuario_rol` y `rol_permiso`; `usuario` no tiene campo
 - `gestionar_permisos`
 - `consultar_clientes`
 - `registrar_clientes`
+- `gestionar_tipos_cortes`
 
 Roles base: `cliente` (`turnos_propios`), `admin` (único dueño, acceso a todas
 las funciones) y `recepcionista` (`gestionar_turnos`, `consultar_clientes`,
 `registrar_clientes`). Los roles y permisos base no se pueden renombrar ni eliminar.
-Administrar cuentas existentes, roles, permisos y franjas es exclusivo del dueño,
-incluso si otro rol conserva asignaciones antiguas. El dueño conserva acceso
-completo aunque se quiten relaciones de permisos a su rol.
+Administrar cuentas existentes, roles, permisos, franjas y tipos de corte es
+exclusivo del dueño, incluso si otro rol conserva asignaciones antiguas. El dueño
+conserva acceso completo aunque se quiten relaciones de permisos a su rol.
 
 La API impide crear un segundo dueño, quitarle su rol o eliminar su cuenta.
 El seed rechaza otro email si ya existe un dueño: no transfiere la titularidad.
@@ -159,7 +168,9 @@ La protección está en la aplicación y el seed secuencial, no en una nueva
 restricción SQL. No ejecutar inicializaciones concurrentes.
 
 Recepción puede consultar clientes sin funciones de personal, darlos de alta y
-cargarles turnos confirmados. El alta exige email y contraseña como el registro
+cargarles turnos confirmados. También consulta el catálogo de tipos de corte y
+selecciona uno al cargar la reserva, pero no puede crear, modificar ni eliminar
+tipos de corte ni sus precios. El alta exige email y contraseña como el registro
 actual. Los turnos presenciales conservan fecha válida, horario libre y cupo de
 dos activos. `vence_en` guarda el inicio por compatibilidad, pero el confirmado
 no necesita código. La reserva por internet sigue siendo pendiente.
@@ -188,6 +199,8 @@ Ver `docs/roles_y_permisos.md`.
   historial se separan por el inicio del turno. Un pendiente vencido se
   muestra como `vencido` sin esperar una tarea programada.
 - Cambiar la plantilla semanal no mueve turnos existentes.
+- Solo el dueño administra los tipos de corte y sus precios. Recepción y los
+  clientes consultan el catálogo. Un tipo con turnos asociados no se elimina.
 - El índice único parcial sobre `(fecha, franja_horaria_id)` para estados
   activos es la defensa final contra duplicados en PostgreSQL.
 
@@ -203,6 +216,7 @@ api/
   permisos.py           administración del catálogo de permisos
   disponibilidad.py     consulta de franjas libres
   turnos.py             reserva, confirmación, reenvío y cancelación del cliente
+  tipos_cortes.py       catálogo de tipos de corte y administración
   admin.py              agenda, cancelaciones y franjas
   middlewares/
     auth.py             validación global del JWT
@@ -214,15 +228,16 @@ model/
   usuario.py            tabla usuario
   rol.py                rol, permiso, usuario_rol, rol_permiso y constantes
   franja_horaria.py     plantilla semanal
+  tipo_corte.py         catálogo de tipos de corte
   turno.py              reservas
   esquemas/             esquemas Pydantic de entrada y salida
 repositories/
   database.py           engine, SesionLocal y obtener_sesion
   transacciones.py      commit/rollback
-  usuarios.py  roles.py  permisos.py  franjas.py  turnos.py  seed.py
+  usuarios.py  roles.py  permisos.py  franjas.py  tipos_cortes.py  turnos.py  seed.py
 services/
   autenticacion.py  usuarios.py  roles.py  permisos.py
-  jwt.py  correo.py  disponibilidad.py  franjas.py
+  jwt.py  correo.py  disponibilidad.py  franjas.py  tipos_cortes.py
   turnos.py              fachada de operaciones de turnos
   reservas.py            creación de reservas y envío inicial
   verificacion_turnos.py confirmación y reenvío de códigos
@@ -259,8 +274,8 @@ pytest -q
 Los tests automatizados viven en `tests/` y cubren los controllers, los
 servicios y los middlewares. Cada sesión de pruebas crea un esquema temporal
 `pytest_<aleatorio>` dentro de `sysbarberia25dejunio`, aplica las migraciones y
-siembra roles, permisos, franjas y administrador; cada test limpia las tablas y
-el correo se intercepta para no depender de SMTP. Las pautas están en
+siembra roles, permisos, franjas, tipos de corte y administrador; cada test limpia
+las tablas y el correo se intercepta para no depender de SMTP. Las pautas están en
 `docs/pruebas.md`. Las pruebas de **concurrencia real** (dos clientes a la vez,
 bloqueo de fila) corren sobre PostgreSQL.
 

@@ -31,6 +31,7 @@ def test_fachada_turnos_delega_los_ocho_metodos():
             usuario,
             fecha=fecha,
             franja_horaria_id=7,
+            tipo_corte_id=3,
             detalle="Corte",
             ahora=ahora,
         )
@@ -40,6 +41,7 @@ def test_fachada_turnos_delega_los_ocho_metodos():
         usuario,
         fecha=fecha,
         franja_horaria_id=7,
+        tipo_corte_id=3,
         detalle="Corte",
         ahora=ahora,
     )

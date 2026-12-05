@@ -56,10 +56,28 @@ def dia_y_franja_libre(cliente, token: str, desde: int = 1) -> tuple[str, int]:
     raise AssertionError("No se encontró una franja libre en los próximos días.")
 
 
-def crear_turno(cliente, token: str, fecha: str, franja_id: int) -> dict:
+def tipo_corte_inicial(cliente, token: str) -> int:
+    """Devuelve el id del tipo de corte sembrado que usa la reserva."""
+    respuesta = cliente.get("/tipos-cortes", headers=cabecera(token))
+    assert respuesta.status_code == 200, respuesta.text
+    return respuesta.json()[0]["id"]
+
+
+def crear_turno(
+    cliente,
+    token: str,
+    fecha: str,
+    franja_id: int,
+    tipo_corte_id: int | None = None,
+) -> dict:
+    tipo_corte_id = tipo_corte_id or tipo_corte_inicial(cliente, token)
     respuesta = cliente.post(
         "/turnos",
-        json={"fecha": fecha, "franja_horaria_id": franja_id},
+        json={
+            "fecha": fecha,
+            "franja_horaria_id": franja_id,
+            "tipo_corte_id": tipo_corte_id,
+        },
         headers=cabecera(token),
     )
     assert respuesta.status_code == 201, respuesta.text

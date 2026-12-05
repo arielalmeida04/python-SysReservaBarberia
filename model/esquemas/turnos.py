@@ -8,6 +8,7 @@ from model.tipos import EstadoTurno
 class TurnoCrearEntrada(BaseModel):
     fecha: date
     franja_horaria_id: int = Field(gt=0)
+    tipo_corte_id: int = Field(gt=0)
     detalle: str | None = Field(default=None, max_length=500)
 
     @field_validator("detalle")
@@ -41,6 +42,7 @@ class TurnoSalida(BaseModel):
     fecha: date
     hora: str
     estado: EstadoTurno
+    tipo_corte_id: int
     detalle: str | None
     vence_en: datetime
 

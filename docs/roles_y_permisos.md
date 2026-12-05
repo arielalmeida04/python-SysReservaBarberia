@@ -1,7 +1,8 @@
 # Roles y permisos
 
 Se mantienen las tablas usuario, rol, permiso, usuario_rol y rol_permiso.
-No se cambia el esquema de la base.
+La entidad `tipos_cortes` agrega su propia tabla y una FK desde `turno`; no se
+modifica el modelo de RBAC.
 
 ## Política
 
@@ -12,6 +13,8 @@ No se cambia el esquema de la base.
 | Consultar datos de clientes | No | Sí | Sí |
 | Dar de alta clientes | Registro propio | Sí, rol cliente fijo | Sí |
 | Cargar turnos presenciales confirmados | No | Sí | Sí |
+| Consultar tipos de corte y precios | Sí | Sí | Sí |
+| Administrar tipos de corte y precios | No | No | Sí |
 | Administrar cuentas existentes y asignar roles | No | No | Sí |
 | Administrar roles, permisos y franjas | No | No | Sí |
 | Crear otro dueño o quitar/eliminar al actual | No | No | No |
@@ -32,12 +35,14 @@ seeds concurrentes. Una base con varios dueños requiere revisión manual.
 - `gestionar_turnos`: agenda, disponibilidad del personal, reserva presencial y cancelaciones.
 - `consultar_clientes`: listado y consulta de clientes sin funciones de personal.
 - `registrar_clientes`: alta con rol cliente fijo.
-- `gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos` y `gestionar_franjas`:
-  exclusivos del dueño; no se delegan a otros roles. Asignaciones antiguas a
-  otros roles no habilitan estas operaciones.
+- `gestionar_usuarios`, `gestionar_roles`, `gestionar_permisos`,
+  `gestionar_franjas` y `gestionar_tipos_cortes`: exclusivos del dueño; no se
+  delegan a otros roles. Asignaciones antiguas a otros roles no habilitan estas
+  operaciones.
 
 El seed asigna turnos_propios al cliente, todos los permisos al dueño y los
- tres permisos operativos a recepcionista. Crear el rol no asigna automáticamente
+tres permisos operativos a recepcionista. También carga el tipo de corte inicial
+**Corte de pelo + barba** sin duplicarlo. Crear el rol no asigna automáticamente
 usuarios existentes: el dueño elige a quién incorporarlo. Roles y permisos
 base no se pueden renombrar ni eliminar.
 
@@ -61,6 +66,8 @@ El alta de clientes y la reserva presencial verifican su permiso en el servicio.
 | GET/POST /admin/turnos y cancelaciones | gestionar_turnos |
 | GET /admin/disponibilidad?fecha=YYYY-MM-DD | gestionar_turnos |
 | GET /admin/franjas, PATCH /admin/franjas/{id} | Solo dueño |
+| GET /tipos-cortes | Cualquier usuario autenticado |
+| POST/PATCH/DELETE /tipos-cortes y subrutas | Solo dueño; recepción recibe 403 |
 
 Recepción no consulta cuentas del dueño o del personal mediante /usuarios:
 los IDs excluidos responden 404. Se considera cliente a una cuenta con rol
@@ -73,8 +80,8 @@ contraseñas ni hashes.
 1. Consultar cliente; si no existe, usar POST /usuarios/clientes con nombre,
    apellido, celular, email y contraseña. No se admite elegir roles ni permisos.
 2. Consultar GET /admin/disponibilidad?fecha=YYYY-MM-DD.
-3. Enviar POST /admin/turnos con usuario_id, fecha, franja_horaria_id
-   y detalle opcional. Devuelve 201 con id y estado confirmado.
+3. Enviar POST /admin/turnos con usuario_id, fecha, franja_horaria_id,
+   tipo_corte_id y detalle opcional. Devuelve 201 con id y estado confirmado.
 
 No se genera ni envía código. Se reutilizan las reglas de fecha, franja
 habilitada, horario libre y máximo dos turnos activos futuros del cliente.

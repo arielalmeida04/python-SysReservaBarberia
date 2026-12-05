@@ -31,6 +31,7 @@ class TurnoService:
         *,
         fecha: date,
         franja_horaria_id: int,
+        tipo_corte_id: int,
         detalle: str | None = None,
         ahora: datetime | None = None,
     ) -> tuple[Turno, bool]:
@@ -38,17 +39,20 @@ class TurnoService:
             usuario,
             fecha=fecha,
             franja_horaria_id=franja_horaria_id,
+            tipo_corte_id=tipo_corte_id,
             detalle=detalle,
             ahora=ahora,
         )
 
     def crear_turno_presencial(
         self, actor: Usuario, *, usuario_id: int, fecha: date,
-        franja_horaria_id: int, detalle: str | None = None,
+        franja_horaria_id: int, tipo_corte_id: int,
+        detalle: str | None = None,
     ) -> Turno:
         return self.reservas.crear_turno_presencial(
             actor, usuario_id=usuario_id, fecha=fecha,
-            franja_horaria_id=franja_horaria_id, detalle=detalle,
+            franja_horaria_id=franja_horaria_id,
+            tipo_corte_id=tipo_corte_id, detalle=detalle,
         )
 
     def confirmar_turno(

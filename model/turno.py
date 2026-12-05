@@ -48,6 +48,9 @@ class Turno(Base):
     franja_horaria_id: Mapped[int] = mapped_column(
         ForeignKey("franja_horaria.id", ondelete="RESTRICT"), nullable=False
     )
+    tipo_corte_id: Mapped[int] = mapped_column(
+        ForeignKey("tipos_cortes.id", ondelete="RESTRICT"), nullable=False
+    )
     fecha: Mapped[date] = mapped_column(Date, nullable=False)
     estado: Mapped[EstadoTurno] = mapped_column(
         SAEnum(
@@ -77,3 +80,4 @@ class Turno(Base):
 
     usuario: Mapped["Usuario"] = relationship(back_populates="turnos")  # noqa: F821
     franja_horaria: Mapped["FranjaHoraria"] = relationship(back_populates="turnos")  # noqa: F821
+    tipo_corte: Mapped["TipoCorte"] = relationship(back_populates="turnos")  # noqa: F821

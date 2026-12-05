@@ -20,6 +20,12 @@ ESTADOS_ACTIVOS = (
 )
 
 
+class Genero(str, Enum):
+    UNISEX = "UNISEX"
+    MASCULINO = "MASCULINO"
+    FEMENINO = "FEMENINO"
+
+
 class DiaSemana(IntEnum):
     lunes = 1
     martes = 2

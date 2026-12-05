@@ -29,6 +29,7 @@ def _turno_salida(
         fecha=turno.fecha,
         hora=tiempo.formatear_hora(franja.hora),
         estado=estado,
+        tipo_corte_id=turno.tipo_corte_id,
         detalle=turno.detalle,
         vence_en=turno.vence_en,
     )
@@ -64,6 +65,7 @@ def crear_turno(
         usuario,
         fecha=datos.fecha,
         franja_horaria_id=datos.franja_horaria_id,
+        tipo_corte_id=datos.tipo_corte_id,
         detalle=datos.detalle,
     )
     return TurnoCreadoSalida(

@@ -9,6 +9,7 @@ from repositories.franjas import FranjaRepository
 from repositories.permisos import PermisoRepository
 from repositories.roles import RolRepository
 from repositories.turnos import TurnoRepository
+from repositories.tipos_cortes import TipoCorteRepository
 from repositories.usuarios import UsuarioRepository
 from services.autenticacion import AutenticacionService
 from services.cancelacion_turnos import CancelacionTurnoService
@@ -21,6 +22,7 @@ from services.permisos import PermisoService
 from services.reservas import ReservaService
 from services.roles import RolService
 from services.turnos import TurnoService
+from services.tipos_cortes import TipoCorteService
 from services.usuarios import UsuarioService
 from services.verificacion_turnos import VerificacionTurnoService
 from utils.errores import ErrorApi
@@ -62,6 +64,10 @@ def obtener_repositorio_turnos(sesion: SessionDep) -> TurnoRepository:
     return TurnoRepository(sesion)
 
 
+def obtener_repositorio_tipos_cortes(sesion: SessionDep) -> TipoCorteRepository:
+    return TipoCorteRepository(sesion)
+
+
 UsuarioRepositoryDep = Annotated[
     UsuarioRepository, Depends(obtener_repositorio_usuarios)
 ]
@@ -74,6 +80,9 @@ FranjaRepositoryDep = Annotated[
 ]
 TurnoRepositoryDep = Annotated[
     TurnoRepository, Depends(obtener_repositorio_turnos)
+]
+TipoCorteRepositoryDep = Annotated[
+    TipoCorteRepository, Depends(obtener_repositorio_tipos_cortes)
 ]
 
 
@@ -126,6 +135,12 @@ def obtener_servicio_franjas(
     return FranjaService(franjas)
 
 
+def obtener_servicio_tipos_cortes(
+    tipos_cortes: TipoCorteRepositoryDep,
+) -> TipoCorteService:
+    return TipoCorteService(tipos_cortes)
+
+
 def obtener_servicio_disponibilidad(
     franjas: FranjaRepositoryDep,
     turnos: TurnoRepositoryDep,
@@ -136,10 +151,11 @@ def obtener_servicio_disponibilidad(
 def obtener_servicio_reservas(
     turnos: TurnoRepositoryDep,
     franjas: FranjaRepositoryDep,
+    tipos_cortes: TipoCorteRepositoryDep,
     usuarios: UsuarioRepositoryDep,
     correo: CorreoServiceDep,
 ) -> ReservaService:
-    return ReservaService(turnos, franjas, usuarios, correo)
+    return ReservaService(turnos, franjas, tipos_cortes, usuarios, correo)
 
 
 def obtener_servicio_verificacion_turnos(
@@ -189,6 +205,9 @@ UsuarioServiceDep = Annotated[UsuarioService, Depends(obtener_servicio_usuarios)
 RolServiceDep = Annotated[RolService, Depends(obtener_servicio_roles)]
 PermisoServiceDep = Annotated[PermisoService, Depends(obtener_servicio_permisos)]
 FranjaServiceDep = Annotated[FranjaService, Depends(obtener_servicio_franjas)]
+TipoCorteServiceDep = Annotated[
+    TipoCorteService, Depends(obtener_servicio_tipos_cortes)
+]
 DisponibilidadServiceDep = Annotated[
     DisponibilidadService, Depends(obtener_servicio_disponibilidad)
 ]

@@ -34,8 +34,9 @@ Para correr solo una capa o un archivo:
    importar. `URL_BASE_DATOS` se toma de `.env` y debe apuntar a PostgreSQL.
 2. Crea un esquema temporal `pytest_<aleatorio>` dentro de
    `sysbarberia25dejunio`, aplica `alembic upgrade head` sobre ese esquema y
-   siembra roles, permisos, 70 franjas y el administrador con
-   `repositories.seed.sembrar_todo`. Al terminar la sesión, dropea el esquema.
+   siembra roles, permisos, 70 franjas, el tipo de corte inicial y el
+   administrador con `repositories.seed.sembrar_todo`. Al terminar la sesión,
+   dropea el esquema.
 3. Antes de cada test hace `TRUNCATE ... RESTART IDENTITY CASCADE`, vuelve a
    sembrar, sobrescribe la dependencia `obtener_sesion` de `dependencies.py` y
    reemplaza `CorreoService.enviar_codigo` por una función que guarda los
@@ -54,7 +55,7 @@ La fixture `entorno_api` expone:
 
 Los helpers de `tests/comunes.py` agrupan las operaciones repetidas:
 `cabecera`, `registrar`, `login`, `token_admin`, `dia_y_franja_libre`,
-`crear_turno` y `crear_y_confirmar`.
+`tipo_corte_inicial`, `crear_turno` y `crear_y_confirmar`.
 
 ## Qué cubre la suite
 
@@ -64,6 +65,7 @@ Los helpers de `tests/comunes.py` agrupan las operaciones repetidas:
 | `tests/api/test_disponibilidad.py` | Rango de fechas, días sin atención y formato de franjas. |
 | `tests/api/test_turnos_cliente.py` | Alta, confirmación, reenvío, vencimiento, cupo, titularidad y `mis-turnos`. |
 | `tests/api/test_admin.py` | Agenda, cancelaciones, franjas y permisos de administración. |
+| `tests/api/test_tipos_cortes.py` | Catálogo inicial, CRUD solo del dueño, `403` para recepción y clientes, nombre único, tipo en uso y vínculo con turnos. |
 | `tests/api/test_rbac.py` | CRUD de usuarios, roles y permisos; entidades base protegidas. |
 | `tests/middlewares/test_auth.py` | Sin token, token inválido, usuario inexistente, roles intermedios y `403` por falta de permiso. |
 | `tests/services/test_servicios.py` | Fachada `TurnoService`, helpers de códigos, estado visible y validación de fechas. |

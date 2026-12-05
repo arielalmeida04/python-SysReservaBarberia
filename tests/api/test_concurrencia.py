@@ -1,7 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
-from tests.comunes import cabecera, dia_y_franja_libre, login, registrar
+from tests.comunes import (
+    cabecera,
+    dia_y_franja_libre,
+    login,
+    registrar,
+    tipo_corte_inicial,
+)
 
 
 def _token_y_cabecera(entorno_api, email: str) -> tuple[str, dict[str, str]]:
@@ -33,17 +39,26 @@ def test_dos_clientes_no_obtienen_el_mismo_horario(entorno_api):
         entorno_api, "concurrente-dos@ejemplo.com"
     )
     fecha, franja_id = dia_y_franja_libre(entorno_api.cliente, token_uno)
+    tipo_corte_id = tipo_corte_inicial(entorno_api.cliente, token_uno)
 
     respuestas = _reservar_en_paralelo(
         entorno_api,
         [
             {
                 "headers": cabecera_uno,
-                "json": {"fecha": fecha, "franja_horaria_id": franja_id},
+                "json": {
+                    "fecha": fecha,
+                    "franja_horaria_id": franja_id,
+                    "tipo_corte_id": tipo_corte_id,
+                },
             },
             {
                 "headers": cabecera_dos,
-                "json": {"fecha": fecha, "franja_horaria_id": franja_id},
+                "json": {
+                    "fecha": fecha,
+                    "franja_horaria_id": franja_id,
+                    "tipo_corte_id": tipo_corte_id,
+                },
             },
         ],
     )
@@ -60,6 +75,7 @@ def test_mismo_cliente_solo_obtiene_un_turno_en_paralelo(entorno_api):
         entorno_api, "concurrente-mismo@ejemplo.com"
     )
     fecha, _ = dia_y_franja_libre(entorno_api.cliente, token)
+    tipo_corte_id = tipo_corte_inicial(entorno_api.cliente, token)
 
     def disponibles() -> list[int]:
         return [
@@ -76,7 +92,11 @@ def test_mismo_cliente_solo_obtiene_un_turno_en_paralelo(entorno_api):
     assert len(libres) >= 3
     previa = entorno_api.cliente.post(
         "/turnos",
-        json={"fecha": fecha, "franja_horaria_id": libres[0]},
+        json={
+            "fecha": fecha,
+            "franja_horaria_id": libres[0],
+            "tipo_corte_id": tipo_corte_id,
+        },
         headers=cabecera_cliente,
     )
     assert previa.status_code == 201
@@ -88,7 +108,11 @@ def test_mismo_cliente_solo_obtiene_un_turno_en_paralelo(entorno_api):
         [
             {
                 "headers": cabecera_cliente,
-                "json": {"fecha": fecha, "franja_horaria_id": franja_id},
+                "json": {
+                    "fecha": fecha,
+                    "franja_horaria_id": franja_id,
+                    "tipo_corte_id": tipo_corte_id,
+                },
             }
             for franja_id in franjas
         ],
