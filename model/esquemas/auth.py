@@ -50,3 +50,8 @@ class UsuarioSalida(BaseModel):
 class TokenSalida(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class UsuarioActualSalida(UsuarioSalida):
+    es_dueno: bool
+    permisos: list[str]

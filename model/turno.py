@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Boolean,
     String,
     text,
 )
@@ -32,6 +33,7 @@ class Turno(Base):
         CheckConstraint("intentos_codigo >= 0", name="ck_turno_intentos"),
         Index("ix_turno_fecha", "fecha"),
         Index("ix_turno_usuario_estado", "usuario_id", "estado"),
+        Index("ix_turno_cliente_estado", "cliente_id", "estado"),
         Index(
             "uq_turno_fecha_franja_activo",
             "fecha",
@@ -42,9 +44,18 @@ class Turno(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    usuario_id: Mapped[int] = mapped_column(
-        ForeignKey("usuario.id", ondelete="RESTRICT"), nullable=False
+    usuario_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuario.id", ondelete="RESTRICT"), nullable=True
     )
+    cliente_id: Mapped[int] = mapped_column(
+        ForeignKey("cliente.id", ondelete="RESTRICT"), nullable=False
+    )
+    referencia_publica_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    solicitud_hash: Mapped[str | None] = mapped_column(String(64))
+    nombre_contacto: Mapped[str | None] = mapped_column(String(161))
+    celular_contacto: Mapped[str | None] = mapped_column(String(30))
+    email_contacto: Mapped[str | None] = mapped_column(String(254))
+    correo_enviado: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     franja_horaria_id: Mapped[int] = mapped_column(
         ForeignKey("franja_horaria.id", ondelete="RESTRICT"), nullable=False
     )
@@ -78,6 +89,7 @@ class Turno(Base):
         FechaHoraUTC, nullable=False, default=lambda: tiempo.ahora_utc()
     )
 
-    usuario: Mapped["Usuario"] = relationship(back_populates="turnos")  # noqa: F821
+    usuario: Mapped["Usuario | None"] = relationship(back_populates="turnos")  # noqa: F821
+    cliente: Mapped["Cliente"] = relationship()  # noqa: F821
     franja_horaria: Mapped["FranjaHoraria"] = relationship(back_populates="turnos")  # noqa: F821
     tipo_corte: Mapped["TipoCorte"] = relationship(back_populates="turnos")  # noqa: F821

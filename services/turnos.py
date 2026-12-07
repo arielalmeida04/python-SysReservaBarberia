@@ -4,6 +4,7 @@ from model.franja_horaria import FranjaHoraria
 from model.tipos import EstadoTurno
 from model.turno import Turno
 from model.usuario import Usuario
+from model.cliente import Cliente
 from services.cancelacion_turnos import CancelacionTurnoService
 from services.consulta_turnos import ConsultaTurnosService
 from services.reservas import ReservaService
@@ -92,7 +93,7 @@ class TurnoService:
 
     def listar_agenda_admin(
         self, fecha: date, ahora: datetime | None = None
-    ) -> list[tuple[Turno, FranjaHoraria, Usuario, EstadoTurno]]:
+    ) -> list[tuple[Turno, FranjaHoraria, Usuario | Cliente, EstadoTurno]]:
         return self.consulta.listar_agenda_admin(fecha, ahora)
 
     def cancelar_turno_admin(

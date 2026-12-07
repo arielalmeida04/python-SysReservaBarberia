@@ -1,14 +1,30 @@
 from fastapi import APIRouter
 
+from api.middlewares.protected import protected
+
 from model.esquemas.auth import (
     LoginEntrada,
     RegistroEntrada,
     TokenSalida,
     UsuarioSalida,
+    UsuarioActualSalida,
 )
-from dependencies import AutenticacionServiceDep
+from dependencies import AutenticacionServiceDep, UsuarioActualDep
 
 router = APIRouter(prefix="/auth", tags=["autenticación"])
+
+
+@router.get("/me", response_model=UsuarioActualSalida)
+@protected
+def consultar_usuario_actual(
+    usuario: UsuarioActualDep,
+    servicio: AutenticacionServiceDep,
+):
+    return UsuarioActualSalida(
+        **UsuarioSalida.model_validate(usuario).model_dump(),
+        es_dueno=servicio.es_dueno(usuario),
+        permisos=servicio.permisos_efectivos(usuario),
+    )
 
 
 @router.post("/registro", response_model=UsuarioSalida, status_code=201)

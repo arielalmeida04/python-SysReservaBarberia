@@ -7,6 +7,7 @@ from model.franja_horaria import FranjaHoraria
 from model.tipos import ESTADOS_ACTIVOS, EstadoTurno
 from model.turno import Turno
 from model.usuario import Usuario
+from model.cliente import Cliente
 
 
 class TurnoRepository:
@@ -16,7 +17,8 @@ class TurnoRepository:
     def crear(
         self,
         *,
-        usuario_id: int,
+        usuario_id: int | None,
+        cliente_id: int,
         franja_horaria_id: int,
         tipo_corte_id: int,
         fecha: date,
@@ -25,9 +27,20 @@ class TurnoRepository:
         vence_en: datetime,
         ultimo_envio_codigo_en: datetime | None,
         detalle: str | None,
+        referencia_publica_hash: str | None = None,
+        solicitud_hash: str | None = None,
+        nombre_contacto: str | None = None,
+        celular_contacto: str | None = None,
+        email_contacto: str | None = None,
     ) -> Turno:
         turno = Turno(
             usuario_id=usuario_id,
+            cliente_id=cliente_id,
+            referencia_publica_hash=referencia_publica_hash,
+            solicitud_hash=solicitud_hash,
+            nombre_contacto=nombre_contacto,
+            celular_contacto=celular_contacto,
+            email_contacto=email_contacto,
             franja_horaria_id=franja_horaria_id,
             tipo_corte_id=tipo_corte_id,
             fecha=fecha,
@@ -40,6 +53,21 @@ class TurnoRepository:
         self.sesion.add(turno)
         self.sesion.flush()
         return turno
+
+    def obtener_por_referencia(self, huella: str, *, bloquear: bool = False) -> Turno | None:
+        consulta = select(Turno).where(Turno.referencia_publica_hash == huella)
+        if bloquear:
+            consulta = consulta.with_for_update()
+        return self.sesion.scalar(consulta.execution_options(populate_existing=True))
+
+    def guardar_resultado_correo(self, turno_id: int, enviado: bool) -> None:
+        self.sesion.execute(update(Turno).where(Turno.id == turno_id).values(correo_enviado=enviado))
+
+    def listar_activos_de_cliente(self, cliente_id: int) -> list[tuple[Turno, FranjaHoraria]]:
+        consulta = select(Turno, FranjaHoraria).join(
+            FranjaHoraria, Turno.franja_horaria_id == FranjaHoraria.id
+        ).where(Turno.cliente_id == cliente_id, Turno.estado.in_(ESTADOS_ACTIVOS))
+        return [(fila[0], fila[1]) for fila in self.sesion.execute(consulta)]
 
     def obtener_por_id(
         self, turno_id: int, *, bloquear: bool = False
@@ -62,7 +90,10 @@ class TurnoRepository:
         )
         if bloquear:
             consulta = consulta.with_for_update(of=Turno)
-        fila = self.sesion.execute(consulta).first()
+        # Una consulta previa de la referencia pública puede haber cargado una
+        # versión anterior. Releer tras obtener el bloqueo evita usar un código
+        # invalidado por un reenvío concurrente.
+        fila = self.sesion.execute(consulta.execution_options(populate_existing=True)).first()
         return (fila[0], fila[1]) if fila else None
 
     def listar_activos_de_usuario(
@@ -113,19 +144,20 @@ class TurnoRepository:
 
     def listar_de_fecha(
         self, fecha: date
-    ) -> list[tuple[Turno, FranjaHoraria, Usuario]]:
+    ) -> list[tuple[Turno, FranjaHoraria, Usuario | Cliente]]:
         consulta = (
-            select(Turno, FranjaHoraria, Usuario)
+            select(Turno, FranjaHoraria, Usuario, Cliente)
             .join(
                 FranjaHoraria,
                 Turno.franja_horaria_id == FranjaHoraria.id,
             )
-            .join(Usuario, Turno.usuario_id == Usuario.id)
+            .outerjoin(Usuario, Turno.usuario_id == Usuario.id)
+            .join(Cliente, Turno.cliente_id == Cliente.id)
             .where(Turno.fecha == fecha)
             .order_by(FranjaHoraria.hora)
         )
         return [
-            (fila[0], fila[1], fila[2])
+            (fila[0], fila[1], fila[2] if fila[2] is not None else fila[3])
             for fila in self.sesion.execute(consulta).all()
         ]
 

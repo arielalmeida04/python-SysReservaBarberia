@@ -4,6 +4,7 @@ from model.franja_horaria import FranjaHoraria
 from model.tipos import EstadoTurno
 from model.turno import Turno
 from model.usuario import Usuario
+from model.cliente import Cliente
 from repositories.turnos import TurnoRepository
 from utils import tiempo
 
@@ -52,7 +53,7 @@ class ConsultaTurnosService:
 
     def listar_agenda_admin(
         self, fecha: date, ahora: datetime | None = None
-    ) -> list[tuple[Turno, FranjaHoraria, Usuario, EstadoTurno]]:
+    ) -> list[tuple[Turno, FranjaHoraria, Usuario | Cliente, EstadoTurno]]:
         ahora = ahora or tiempo.ahora_utc()
         return [
             (turno, franja, usuario, self._estado_visible(turno, ahora))

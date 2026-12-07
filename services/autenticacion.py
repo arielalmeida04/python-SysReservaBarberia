@@ -2,11 +2,12 @@ from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 
-from model.rol import ROL_ADMIN, ROL_CLIENTE, PERMISOS_EXCLUSIVOS_DUENO
+from model.rol import ROL_ADMIN, ROL_CLIENTE, PERMISOS_BASE, PERMISOS_EXCLUSIVOS_DUENO
 from model.usuario import Usuario
 from repositories.roles import RolRepository
 from repositories.transacciones import transaccion
 from repositories.usuarios import UsuarioRepository
+from repositories.clientes import ClienteRepository
 from services.jwt import JWTService
 from utils.contrasenas import hashear_contrasena, verificar_contrasena
 from utils.emails import normalizar_email
@@ -19,10 +20,12 @@ class AutenticacionService:
         usuarios: UsuarioRepository,
         roles: RolRepository,
         jwt: JWTService,
+        clientes: ClienteRepository,
     ):
         self.usuarios = usuarios
         self.roles = roles
         self.jwt = jwt
+        self.clientes = clientes
 
     @staticmethod
     def es_dueno(usuario: Usuario) -> bool:
@@ -48,6 +51,21 @@ class AutenticacionService:
             permiso.nombre == nombre
             for rol in usuario.roles
             for permiso in rol.permisos
+        )
+
+    @staticmethod
+    def permisos_efectivos(usuario: Usuario) -> list[str]:
+        """Describe la misma autorización usada por JWTAuthMW, sin exponer hashes."""
+        nombres = {
+            permiso.nombre
+            for rol in usuario.roles
+            for permiso in rol.permisos
+        }
+        if AutenticacionService.es_dueno(usuario):
+            nombres.update(PERMISOS_BASE)
+        return sorted(
+            nombre for nombre in nombres
+            if AutenticacionService.tiene_permiso(usuario, nombre)
         )
 
     def registrar_cliente(
@@ -82,6 +100,9 @@ class AutenticacionService:
                     email=email,
                     contrasena_hash=hashear_contrasena(contrasena),
                     roles=[rol_cliente],
+                )
+                self.clientes.obtener_o_crear(
+                    email=email, nombre=f"{nombre} {apellido}".strip(), celular=celular,
                 )
         except IntegrityError:
             raise ErrorApi(
