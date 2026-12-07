@@ -6,12 +6,14 @@ from model.franja_horaria import FranjaHoraria
 from model.tipos import EstadoTurno
 from model.turno import Turno
 from model.usuario import Usuario
+from model.cliente import Cliente
 from model.rol import PERMISO_GESTIONAR_TURNOS
 from repositories.franjas import FranjaRepository
 from repositories.transacciones import transaccion
 from repositories.tipos_cortes import TipoCorteRepository
 from repositories.turnos import TurnoRepository
 from repositories.usuarios import UsuarioRepository
+from repositories.clientes import ClienteRepository
 from services.correo import CorreoService
 from services.autenticacion import AutenticacionService
 from utils import tiempo
@@ -29,12 +31,37 @@ class ReservaService:
         tipos_cortes: TipoCorteRepository,
         usuarios: UsuarioRepository,
         correo: CorreoService,
+        clientes: ClienteRepository,
     ):
         self.turnos = turnos
         self.franjas = franjas
         self.tipos_cortes = tipos_cortes
         self.usuarios = usuarios
         self.correo = correo
+        self.clientes = clientes
+
+    def crear_publica(
+        self, *, contacto: dict[str, str], referencia_hash: str,
+        solicitud_hash: str, fecha: date, franja_horaria_id: int, tipo_corte_id: int,
+    ) -> tuple[Turno, bool]:
+        return self._crear_turno(
+            None, contacto=contacto, referencia_hash=referencia_hash,
+            solicitud_hash=solicitud_hash, fecha=fecha,
+            franja_horaria_id=franja_horaria_id, tipo_corte_id=tipo_corte_id,
+        )
+
+    def crear_presencial_cliente(
+        self, actor: Usuario, cliente: Cliente, *, fecha: date,
+        franja_horaria_id: int, tipo_corte_id: int, detalle: str | None = None,
+    ) -> Turno:
+        AutenticacionService.exigir_permiso(actor, PERMISO_GESTIONAR_TURNOS)
+        cuenta = self.usuarios.obtener_por_email(cliente.email)
+        usuario = self.usuarios.obtener_cliente_por_id(cuenta.id) if cuenta else None
+        turno, _ = self._crear_turno(
+            usuario, cliente=cliente, fecha=fecha, franja_horaria_id=franja_horaria_id,
+            tipo_corte_id=tipo_corte_id, detalle=detalle, confirmado=True,
+        )
+        return turno
 
     def _es_activo_futuro(
         self, turno: Turno, franja: FranjaHoraria, ahora: datetime
@@ -75,7 +102,7 @@ class ReservaService:
 
     def _crear_turno(
         self,
-        usuario: Usuario,
+        usuario: Usuario | None,
         *,
         fecha: date,
         franja_horaria_id: int,
@@ -83,6 +110,10 @@ class ReservaService:
         detalle: str | None = None,
         ahora: datetime | None = None,
         confirmado: bool = False,
+        cliente: Cliente | None = None,
+        contacto: dict[str, str] | None = None,
+        referencia_hash: str | None = None,
+        solicitud_hash: str | None = None,
     ) -> tuple[Turno, bool]:
         ahora = ahora or tiempo.ahora_utc()
         hoy, limite = tiempo.rango_fechas_permitidas(ahora)
@@ -105,11 +136,30 @@ class ReservaService:
 
         try:
             with transaccion(self.turnos.sesion):
-                # Serializa las altas del mismo cliente antes de contar su cupo.
-                if self.usuarios.bloquear_por_id(usuario.id) is None:
-                    raise ErrorApi(
-                        401, "no_autenticado", "La sesión ya no es válida."
+                if usuario is not None:
+                    if self.usuarios.bloquear_por_id(usuario.id) is None:
+                        raise ErrorApi(401, "no_autenticado", "La sesión ya no es válida.")
+                    cliente = self.clientes.obtener_o_crear(
+                        email=usuario.email, nombre=f"{usuario.nombre} {usuario.apellido}".strip(),
+                        celular=usuario.celular,
                     )
+                elif cliente is not None:
+                    cliente = self.clientes.obtener_por_id(cliente.id, bloquear=True)
+                elif contacto is not None:
+                    cliente = self.clientes.obtener_o_crear(**contacto)
+                if cliente is None:
+                    raise ErrorApi(404, "cliente_no_encontrado", "El cliente no existe.")
+
+                # El bloqueo de Cliente une el cupo público, privado y presencial.
+                # También serializa reintentos de una solicitud del mismo correo.
+                if referencia_hash is not None:
+                    existente = self.turnos.obtener_por_referencia(referencia_hash)
+                    if existente is not None:
+                        if existente.solicitud_hash != solicitud_hash:
+                            raise ErrorApi(409, "referencia_utilizada", "La referencia ya corresponde a otra solicitud.")
+                        if existente.vence_en <= ahora:
+                            raise ErrorApi(410, "referencia_vencida", "La referencia de reserva venció.")
+                        return existente, existente.correo_enviado
 
                 franja = self.franjas.obtener_por_id(
                     franja_horaria_id, bloquear=True
@@ -146,7 +196,7 @@ class ReservaService:
                         "El horario del turno ya comenzó.",
                     )
 
-                activos = self.turnos.listar_activos_de_usuario(usuario.id)
+                activos = self.turnos.listar_activos_de_cliente(cliente.id)
                 cantidad_activos = sum(
                     1
                     for turno_activo, franja_activa in activos
@@ -156,8 +206,8 @@ class ReservaService:
                     raise ErrorApi(
                         409,
                         "limite_turnos",
-                        "Ya tenés 2 turnos activos futuros. "
-                        "Cancelá uno para reservar otro.",
+                        "No es posible reservar otro turno con estos datos en este momento."
+                        if contacto else "Ya tenés 2 turnos activos futuros. Cancelá uno para reservar otro.",
                     )
 
                 # Libera el horario de un pendiente vencido antes de insertar.
@@ -168,7 +218,13 @@ class ReservaService:
                 # por compatibilidad con la columna obligatoria existente.
                 vence_en = inicio if confirmado else min(ahora + tiempo.DURACION_CODIGO, inicio)
                 turno = self.turnos.crear(
-                    usuario_id=usuario.id,
+                    usuario_id=usuario.id if usuario is not None else None,
+                    cliente_id=cliente.id,
+                    referencia_publica_hash=referencia_hash,
+                    solicitud_hash=solicitud_hash,
+                    nombre_contacto=contacto["nombre"] if contacto else None,
+                    celular_contacto=contacto["celular"] if contacto else None,
+                    email_contacto=contacto["email"] if contacto else None,
                     franja_horaria_id=franja.id,
                     tipo_corte_id=tipo_corte_id,
                     fecha=fecha,
@@ -190,6 +246,10 @@ class ReservaService:
         if turno is None or codigo is None or vence_en is None:
             raise RuntimeError("No se pudo crear el turno.")
         correo_enviado = self.correo.enviar_codigo_seguro(
-            usuario.email, codigo, usuario.nombre, vence_en
+            contacto["email"] if contacto else cliente.email,
+            codigo, contacto["nombre"] if contacto else cliente.nombre, vence_en
         )
+        if referencia_hash is not None:
+            with transaccion(self.turnos.sesion):
+                self.turnos.guardar_resultado_correo(turno.id, correo_enviado)
         return turno, correo_enviado

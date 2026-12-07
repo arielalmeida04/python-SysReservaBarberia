@@ -8,6 +8,7 @@ from model.usuario import Usuario
 from repositories.roles import RolRepository
 from repositories.transacciones import transaccion
 from repositories.usuarios import UsuarioRepository
+from repositories.clientes import ClienteRepository
 from services.autenticacion import AutenticacionService
 from utils.contrasenas import hashear_contrasena
 from utils.emails import normalizar_email
@@ -16,11 +17,13 @@ from utils.errores import ErrorApi
 
 class UsuarioService:
     def __init__(
-        self, usuarios: UsuarioRepository, roles: RolRepository, actor: Usuario
+        self, usuarios: UsuarioRepository, roles: RolRepository, actor: Usuario,
+        clientes: ClienteRepository,
     ):
         self.usuarios = usuarios
         self.roles = roles
         self.actor = actor
+        self.clientes = clientes
 
     def listar(self, offset: int = 0, limit: int = 100) -> list[Usuario]:
         if not AutenticacionService.es_dueno(self.actor):
@@ -107,6 +110,9 @@ class UsuarioService:
                     email=email,
                     contrasena_hash=hashear_contrasena(contrasena),
                     roles=roles,
+                )
+                self.clientes.obtener_o_crear(
+                    email=email, nombre=f"{nombre} {apellido}".strip(), celular=celular,
                 )
         except IntegrityError:
             raise ErrorApi(

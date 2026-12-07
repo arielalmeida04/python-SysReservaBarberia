@@ -11,6 +11,8 @@ from repositories.roles import RolRepository
 from repositories.turnos import TurnoRepository
 from repositories.tipos_cortes import TipoCorteRepository
 from repositories.usuarios import UsuarioRepository
+from repositories.clientes import ClienteRepository
+from repositories.limites_publicos import LimitePublicoRepository
 from services.autenticacion import AutenticacionService
 from services.cancelacion_turnos import CancelacionTurnoService
 from services.consulta_turnos import ConsultaTurnosService
@@ -25,6 +27,9 @@ from services.turnos import TurnoService
 from services.tipos_cortes import TipoCorteService
 from services.usuarios import UsuarioService
 from services.verificacion_turnos import VerificacionTurnoService
+from services.clientes import ClienteService
+from services.limites_publicos import LimitesPublicosService
+from services.reservas_publicas import ReservasPublicasService
 from utils.errores import ErrorApi
 
 SessionDep = Annotated[Session, Depends(obtener_sesion)]
@@ -46,6 +51,13 @@ UsuarioActualDep = Annotated[Usuario, Depends(obtener_usuario_actual)]
 
 def obtener_repositorio_usuarios(sesion: SessionDep) -> UsuarioRepository:
     return UsuarioRepository(sesion)
+
+
+def obtener_repositorio_clientes(sesion: SessionDep) -> ClienteRepository:
+    return ClienteRepository(sesion)
+
+
+ClienteRepositoryDep = Annotated[ClienteRepository, Depends(obtener_repositorio_clientes)]
 
 
 def obtener_repositorio_roles(sesion: SessionDep) -> RolRepository:
@@ -102,16 +114,18 @@ def obtener_servicio_autenticacion(
     usuarios: UsuarioRepositoryDep,
     roles: RolRepositoryDep,
     jwt: JWTServiceDep,
+    clientes: ClienteRepositoryDep,
 ) -> AutenticacionService:
-    return AutenticacionService(usuarios, roles, jwt)
+    return AutenticacionService(usuarios, roles, jwt, clientes)
 
 
 def obtener_servicio_usuarios(
     usuarios: UsuarioRepositoryDep,
     roles: RolRepositoryDep,
     actor: UsuarioActualDep,
+    clientes: ClienteRepositoryDep,
 ) -> UsuarioService:
-    return UsuarioService(usuarios, roles, actor)
+    return UsuarioService(usuarios, roles, actor, clientes)
 
 
 def obtener_servicio_roles(
@@ -154,8 +168,9 @@ def obtener_servicio_reservas(
     tipos_cortes: TipoCorteRepositoryDep,
     usuarios: UsuarioRepositoryDep,
     correo: CorreoServiceDep,
+    clientes: ClienteRepositoryDep,
 ) -> ReservaService:
-    return ReservaService(turnos, franjas, tipos_cortes, usuarios, correo)
+    return ReservaService(turnos, franjas, tipos_cortes, usuarios, correo, clientes)
 
 
 def obtener_servicio_verificacion_turnos(
@@ -212,3 +227,25 @@ DisponibilidadServiceDep = Annotated[
     DisponibilidadService, Depends(obtener_servicio_disponibilidad)
 ]
 TurnoServiceDep = Annotated[TurnoService, Depends(obtener_servicio_turnos)]
+
+
+def obtener_servicio_clientes(clientes: ClienteRepositoryDep, usuarios: UsuarioRepositoryDep) -> ClienteService:
+    return ClienteService(clientes, usuarios)
+
+
+def obtener_limites_publicos(sesion: SessionDep) -> LimitesPublicosService:
+    return LimitesPublicosService(LimitePublicoRepository(sesion))
+
+
+ClienteServiceDep = Annotated[ClienteService, Depends(obtener_servicio_clientes)]
+LimitesPublicosServiceDep = Annotated[LimitesPublicosService, Depends(obtener_limites_publicos)]
+
+
+def obtener_reservas_publicas(
+    turnos: TurnoRepositoryDep, reservas: ReservaServiceDep,
+    verificacion: VerificacionTurnoServiceDep, limites: LimitesPublicosServiceDep,
+) -> ReservasPublicasService:
+    return ReservasPublicasService(turnos, reservas, verificacion, limites)
+
+
+ReservasPublicasServiceDep = Annotated[ReservasPublicasService, Depends(obtener_reservas_publicas)]

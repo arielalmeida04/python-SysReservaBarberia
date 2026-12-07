@@ -16,8 +16,10 @@ class CorreoService:
         """Evita que una falla inesperada del correo revierta una reserva guardada."""
         try:
             return self.enviar_codigo(destinatario, codigo, nombre, vence_en)
-        except Exception:
-            logger.exception("Error inesperado al enviar el correo de verificación.")
+        except Exception as exc:
+            # Algunos errores SMTP incluyen el mensaje o el destinatario.
+            # Registrar solo el tipo evita filtrar códigos o datos de contacto.
+            logger.warning("Error al enviar el correo de verificación (%s).", type(exc).__name__)
             return False
 
     def enviar_codigo(
@@ -85,8 +87,8 @@ class CorreoService:
                     servidor.send_message(mensaje)
             return True
         except Exception as exc:
-            # No se registra el código ni su hash.
+            # No se registra el texto del servidor SMTP ni datos del mensaje.
             logger.warning(
-                "No se pudo enviar el correo de verificación: %s", exc
+                "No se pudo enviar el correo de verificación (%s).", type(exc).__name__
             )
             return False

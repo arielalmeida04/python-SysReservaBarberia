@@ -7,6 +7,13 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
+# Las pruebas funcionales nunca se ejecutan contra la base de trabajo.
+URL_PRUEBA = os.environ.get("URL_BASE_DATOS_PRUEBA")
+if not URL_PRUEBA:
+    raise RuntimeError(
+        "Falta URL_BASE_DATOS_PRUEBA: usá una base PostgreSQL separada y descartable."
+    )
+os.environ["URL_BASE_DATOS"] = URL_PRUEBA
 # La configuración se instancia al importar: hay que definir el entorno antes.
 os.environ.setdefault("SECRETO_JWT", "secreto-de-pruebas-12345678901234567890")
 os.environ.setdefault("PEPPER_CODIGO", "pepper-de-pruebas-12345678901234567890")
@@ -30,6 +37,8 @@ from services.correo import CorreoService
 from utils.configuracion import configuracion
 
 URL_BASE = make_url(configuracion.url_base_datos)
+if URL_BASE.database == "sysbarberia25dejunio":
+    raise RuntimeError("La suite requiere una base separada de sysbarberia25dejunio.")
 if URL_BASE.get_backend_name() != "postgresql":
     raise RuntimeError(
         "Los tests requieren PostgreSQL. Configurá URL_BASE_DATOS con una URL "
@@ -51,7 +60,7 @@ class EntornoApi:
 
 @pytest.fixture(scope="session", autouse=True)
 def esquema_pruebas():
-    """Crea un esquema temporal en la misma base y aplica las migraciones."""
+    """Crea un esquema temporal en la base separada y aplica las migraciones."""
     motor_admin = create_engine(URL_BASE, pool_pre_ping=True)
     try:
         with motor_admin.begin() as conexion:

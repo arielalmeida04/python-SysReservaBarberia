@@ -18,8 +18,21 @@ from model.rol import (
     PERMISO_GESTIONAR_TURNOS,
 )
 from utils import tiempo
+from dependencies import ClienteServiceDep, ReservaServiceDep
+from model.esquemas.publico import PresencialClienteEntrada
 
 router = APIRouter(prefix="/admin", tags=["administración"])
+
+
+@router.post("/turnos-cliente", response_model=ConfirmacionSalida, status_code=201)
+@protected(permiso=PERMISO_GESTIONAR_TURNOS)
+def crear_turno_de_contacto(
+    datos: PresencialClienteEntrada, servicio: ReservaServiceDep,
+    clientes: ClienteServiceDep, actor: UsuarioActualDep,
+):
+    cliente = clientes.obtener(actor, datos.cliente_id)
+    turno = servicio.crear_presencial_cliente(actor, cliente, **datos.model_dump(exclude={"cliente_id"}))
+    return ConfirmacionSalida(id=turno.id, estado=turno.estado)
 
 
 @router.post("/turnos", response_model=ConfirmacionSalida, status_code=201)
@@ -70,11 +83,12 @@ def listar_agenda(
                 detalle=turno.detalle,
                 vence_en=turno.vence_en,
                 cliente=ClienteSalida(
-                    id=cliente.id,
-                    nombre=cliente.nombre,
-                    apellido=cliente.apellido,
-                    celular=cliente.celular,
-                    email=cliente.email,
+                    id=turno.usuario_id,
+                    cliente_id=turno.cliente_id,
+                    nombre=turno.nombre_contacto or cliente.nombre,
+                    apellido=getattr(cliente, "apellido", ""),
+                    celular=turno.celular_contacto or cliente.celular,
+                    email=turno.email_contacto or cliente.email,
                 ),
             )
             for turno, franja, cliente, estado in filas

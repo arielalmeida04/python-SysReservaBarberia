@@ -1,6 +1,9 @@
 import logging
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 
 from api import (
     admin,
@@ -15,6 +18,7 @@ from api import (
 from api.middlewares.auth import JWTAuthMW
 from api.middlewares.logging import RegistroTiempoMW
 from utils.configuracion import configuracion
+from api import publico, clientes
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,6 +42,19 @@ app.include_router(admin.router)
 app.include_router(usuarios.router)
 app.include_router(roles.router)
 app.include_router(permisos.router)
+app.include_router(publico.router)
+app.include_router(clientes.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def errores_de_entrada(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/publico/"):
+        # No devolver códigos, referencias ni datos personales en errores de validación.
+        return JSONResponse(
+            status_code=422, headers={"Cache-Control": "no-store"},
+            content={"detail": {"codigo": "datos_invalidos", "mensaje": "Revisá los campos obligatorios y sus formatos."}},
+        )
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.middleware("http")

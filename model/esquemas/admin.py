@@ -6,7 +6,8 @@ from model.tipos import EstadoTurno
 
 
 class ClienteSalida(BaseModel):
-    id: int
+    id: int | None
+    cliente_id: int
     nombre: str
     apellido: str
     celular: str

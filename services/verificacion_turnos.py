@@ -45,13 +45,22 @@ class VerificacionTurnoService:
         codigo: str,
         ahora: datetime | None = None,
     ) -> Turno:
+        return self._confirmar(usuario, turno_id, codigo, ahora)
+
+    def confirmar_publico(self, turno_id: int, referencia_hash: str, codigo: str) -> Turno:
+        return self._confirmar(None, turno_id, codigo, referencia_hash=referencia_hash)
+
+    def _confirmar(
+        self, usuario: Usuario | None, turno_id: int, codigo: str,
+        ahora: datetime | None = None, *, referencia_hash: str | None = None,
+    ) -> Turno:
         ahora = ahora or tiempo.ahora_utc()
         error: ErrorApi | None = None
         turno: Turno | None = None
 
         with transaccion(self.turnos.sesion):
             fila = self.turnos.obtener_con_franja(turno_id, bloquear=True)
-            if fila is None or fila[0].usuario_id != usuario.id:
+            if fila is None or not self._titular(fila[0], usuario, referencia_hash):
                 raise ErrorApi(
                     404, "turno_no_encontrado", "El turno no existe."
                 )
@@ -122,6 +131,21 @@ class VerificacionTurnoService:
         turno_id: int,
         ahora: datetime | None = None,
     ) -> tuple[Turno, bool]:
+        return self._reenviar(usuario, turno_id, ahora)
+
+    def reenviar_publico(self, turno_id: int, referencia_hash: str) -> tuple[Turno, bool]:
+        return self._reenviar(None, turno_id, referencia_hash=referencia_hash)
+
+    @staticmethod
+    def _titular(turno: Turno, usuario: Usuario | None, referencia_hash: str | None) -> bool:
+        if usuario is not None:
+            return turno.usuario_id == usuario.id
+        return referencia_hash is not None and turno.referencia_publica_hash == referencia_hash
+
+    def _reenviar(
+        self, usuario: Usuario | None, turno_id: int, ahora: datetime | None = None,
+        *, referencia_hash: str | None = None,
+    ) -> tuple[Turno, bool]:
         ahora = ahora or tiempo.ahora_utc()
         error: ErrorApi | None = None
         turno: Turno | None = None
@@ -130,7 +154,7 @@ class VerificacionTurnoService:
 
         with transaccion(self.turnos.sesion):
             fila = self.turnos.obtener_con_franja(turno_id, bloquear=True)
-            if fila is None or fila[0].usuario_id != usuario.id:
+            if fila is None or not self._titular(fila[0], usuario, referencia_hash):
                 raise ErrorApi(
                     404, "turno_no_encontrado", "El turno no existe."
                 )
@@ -171,6 +195,10 @@ class VerificacionTurnoService:
         if turno is None or codigo is None or vence_en is None:
             raise RuntimeError("No se pudo reenviar el código.")
         correo_enviado = self.correo.enviar_codigo_seguro(
-            usuario.email, codigo, usuario.nombre, vence_en
+            usuario.email if usuario is not None else turno.email_contacto,
+            codigo, usuario.nombre if usuario is not None else turno.nombre_contacto, vence_en
         )
+        if referencia_hash is not None:
+            with transaccion(self.turnos.sesion):
+                self.turnos.guardar_resultado_correo(turno.id, correo_enviado)
         return turno, correo_enviado

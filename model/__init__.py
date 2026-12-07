@@ -26,8 +26,12 @@ from model.tipos import (
 from model.tipo_corte import TipoCorte
 from model.turno import Turno
 from model.usuario import Usuario
+from model.cliente import Cliente
+from model.limite_publico import LimitePublico
 
 __all__ = [
+    "Cliente",
+    "LimitePublico",
     "ESTADOS_ACTIVOS",
     "DiaSemana",
     "EstadoTurno",
