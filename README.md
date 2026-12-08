@@ -17,6 +17,11 @@ La URL se configura en `URL_BASE_DATOS` y es obligatoria.
 
 ## Puesta en marcha
 
+Requiere Python 3.13 y PostgreSQL en ejecución. Creá la base
+`sysbarberia25dejunio` y configurá `URL_BASE_DATOS` en `.env` antes de migrar.
+
+### Linux
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -28,6 +33,26 @@ alembic upgrade head
 python -m scripts.inicializar
 uvicorn main:app --reload
 ```
+
+### Windows
+
+PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+
+Copy-Item .env.example .env   # solo si no existe .env
+
+alembic upgrade head
+python -m scripts.inicializar
+uvicorn main:app --reload
+```
+
+En CMD, activá con `.venv\Scripts\activate.bat` y copiá con
+`copy .env.example .env`. Si PowerShell bloquea la activación, ejecutá una vez
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 La documentación interactiva queda en `http://127.0.0.1:8000/docs`.
 
